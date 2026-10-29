@@ -21,3 +21,5 @@ data/raw_fixtures/*
 
 # Loglar
 logs/
+*.bak_*
+test_backup_*/
