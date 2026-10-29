@@ -1,0 +1,23 @@
+# Gizli ayarlar
+.env
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Yerel veritabanı ve çalışma verileri
+database/*.db
+database/*.db-shm
+database/*.db-wal
+data/historical_odds/*
+data/raw_fixtures/*
+
+# Bu klasörlerin Git'te görünmesi için
+!data/historical_odds/.gitkeep
+!data/raw_fixtures/.gitkeep
+
+# Loglar
+logs/
