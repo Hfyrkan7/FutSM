@@ -1,4 +1,6 @@
-﻿from numbers import Integral
+﻿import math
+
+from numbers import Integral
 
 from sqlalchemy.orm import Session
 from sklearn.neighbors import NearestNeighbors
@@ -11,7 +13,10 @@ def calculate_1x2_probabilities(odds_home: float, odds_draw: float, odds_away: f
     1X2 oranlarını alır, ham olasılıkları hesaplar, piyasa marjını (vig)
     ve normalize edilmiş piyasa olasılıklarını döner.
     """
-    if odds_home <= 0 or odds_draw <= 0 or odds_away <= 0:
+    if not all(
+        odds > 0 and math.isfinite(odds)
+        for odds in (odds_home, odds_draw, odds_away)
+    ):
         raise ValueError("Oranlar sıfırdan büyük olmalıdır.")
 
     p_home_raw = 1.0 / odds_home
