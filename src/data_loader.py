@@ -54,22 +54,25 @@ def _parse_date(value: str) -> date:
     raise ValueError(f"Desteklenmeyen maç tarihi: {value!r}")
 
 
+def _get_timezone(timezone_name: str) -> ZoneInfo:
+    """Validate the timezone name and return its ZoneInfo object."""
+    try:
+        return ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(
+            f"Invalid timezone: {timezone_name!r}"
+        ) from exc
+
+
 def _parse_kickoff(
     row: dict,
-    timezone_name: str,
+    source_tz: ZoneInfo,
 ) -> datetime:
     """CSV tarih ve saatini UTC zaman damgasına dönüştürür.
 
-    timezone_name, CSV'deki yerel saatlerin saat dilimidir.
+    source_tz, CSV'deki yerel saatlerin saat dilimidir.
     Saat sütunu yoksa yerel saat 00:00 kabul edilir.
     """
-    try:
-        source_tz = ZoneInfo(timezone_name)
-    except ZoneInfoNotFoundError as exc:
-        raise ValueError(
-            f"Geçersiz saat dilimi: {timezone_name!r}"
-        ) from exc
-
     date_value = row.get("Date") or row.get("date")
     if not date_value:
         raise ValueError("CSV satırında Date sütunu boş.")
@@ -158,7 +161,7 @@ def load_raw_fixtures(
     source: str,
     league: str | None = None,
     season: str | None = None,
-    timezone_name: str = "UTC",
+    timezone_name: str,
 ) -> dict[str, int]:
     """CSV fikstürlerini ve varsa maç sonuçlarını veritabanına yükler.
 
@@ -172,6 +175,8 @@ def load_raw_fixtures(
 
     if not path.is_file():
         raise FileNotFoundError(f"CSV dosyası bulunamadı: {path}")
+
+    source_tz = _get_timezone(timezone_name)
 
     inserted = 0
     updated = 0
@@ -224,7 +229,7 @@ def load_raw_fixtures(
 
                     kickoff_utc = _parse_kickoff(
                         row,
-                        timezone_name,
+                        source_tz,
                     )
 
                     home_goals = _optional_int(
@@ -313,7 +318,7 @@ def load_historical_odds(
     source: str,
     league: str | None = None,
     season: str | None = None,
-    timezone_name: str = "UTC",
+    timezone_name: str,
 ) -> dict[str, int]:
     """CSV'deki fikstürleri ve desteklenen 1-X-2 oranlarını yükler.
 
@@ -328,6 +333,8 @@ def load_historical_odds(
 
     if not path.is_file():
         raise FileNotFoundError(f"CSV dosyası bulunamadı: {path}")
+
+    source_tz = _get_timezone(timezone_name)
 
     inserted = 0
     updated = 0
@@ -376,7 +383,7 @@ def load_historical_odds(
 
                     kickoff_utc = _parse_kickoff(
                         row,
-                        timezone_name,
+                        source_tz,
                     )
 
                     external_id = (
