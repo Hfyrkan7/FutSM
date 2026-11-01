@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import logging
+import math
 import re
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -252,14 +253,14 @@ def _optional_int(value: str | None) -> int | None:
 
 
 def _optional_float(value: str | None) -> float | None:
-    """Boş olmayan ve pozitif oran değerini döndürür."""
+    """Boş oranı None, geçersiz oranı ValueError olarak döndürür."""
     if value is None or not value.strip():
         return None
 
     odds = float(value.strip().replace(",", "."))
 
-    if odds <= 1.0:
-        return None
+    if not math.isfinite(odds) or odds <= 1.0:
+        raise ValueError("Oran 1.0'dan büyük ve sonlu olmalıdır.")
 
     return odds
 

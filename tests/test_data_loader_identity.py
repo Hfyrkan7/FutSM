@@ -340,3 +340,170 @@ def test_invalid_odds_row_does_not_partially_update_fixture(tmp_path):
         assert sorted(snapshot.odds for snapshot in snapshots) == [
             2.0, 3.0, 4.0
         ]
+
+
+@pytest.mark.parametrize(
+    "loader",
+    [load_raw_fixtures, load_historical_odds],
+)
+def test_reloading_same_csv_does_not_increase_counts(tmp_path, loader):
+    csv_path = write_csv(
+        tmp_path,
+        "repeat.csv",
+        "Date,Time,HomeTeam,AwayTeam,Div,Season,MatchID,FTHG,FTAG,"
+        "B365H,B365D,B365A\n"
+        "24/10/2026,17:00,Home,Away,E0,2026-2027,match-1,1,0,"
+        "2.0,3.0,4.0\n",
+    )
+
+    loader(
+        csv_path,
+        source="football_data",
+        timezone_name="Europe/London",
+    )
+    first_counts = get_counts()
+
+    second = loader(
+        csv_path,
+        source="football_data",
+        timezone_name="Europe/London",
+    )
+
+    assert second["inserted"] == 0
+    assert get_counts() == first_counts
+
+    if loader is load_raw_fixtures:
+        assert first_counts == (1, 0)
+    else:
+        assert first_counts == (1, 3)
+
+
+def test_reloading_csv_without_match_id_does_not_increase_counts(tmp_path):
+    # TR.csv'de MatchID sütunu yok; kimlik tarih ve takımlardan üretilir.
+    csv_path = write_csv(
+        tmp_path,
+        "no_match_id.csv",
+        "Date,Time,HomeTeam,AwayTeam,Div,B365H,B365D,B365A\n"
+        "24/10/2026,17:00,Home,Away,T1,2.0,3.0,4.0\n"
+        "25/10/2026,17:00,Home2,Away2,T1,2.5,3.5,4.5\n",
+    )
+    kwargs = dict(
+        source="football_data",
+        season="2026-2027",
+        timezone_name="Europe/London",
+    )
+
+    first = load_historical_odds(csv_path, **kwargs)
+    counts = get_counts()
+    second = load_historical_odds(csv_path, **kwargs)
+
+    assert first["inserted"] == 6
+    assert first["skipped"] == 0
+    assert second["inserted"] == 0
+    assert second["skipped"] == 0
+    assert counts == (2, 6)
+    assert get_counts() == counts
+
+
+@pytest.mark.parametrize("invalid_odds", ["nan", "inf", "-inf", "1.0", "0.9"])
+def test_invalid_odds_are_skipped_with_value_error(tmp_path, invalid_odds):
+    csv_path = write_csv(
+        tmp_path,
+        "invalid_odds.csv",
+        "Date,Time,HomeTeam,AwayTeam,Div,Season,MatchID,B365H,B365D,B365A\n"
+        f"24/10/2026,17:00,Home,Away,E0,2026-2027,match-1,{invalid_odds},3.0,4.0\n",
+    )
+
+    result = load_historical_odds(
+        csv_path,
+        source="football_data",
+        timezone_name="Europe/London",
+    )
+
+    assert result["skipped"] == 1
+    assert get_counts() == (0, 0)
+
+
+def test_different_match_id_cannot_duplicate_same_fixture_in_odds_loader(
+    tmp_path,
+):
+    first = write_csv(
+        tmp_path,
+        "first_odds_id.csv",
+        "Date,Time,HomeTeam,AwayTeam,Div,Season,MatchID,B365H,B365D,B365A\n"
+        "24/10/2026,17:00,Home,Away,E0,2026-2027,match-1,2.0,3.0,4.0\n",
+    )
+    second = write_csv(
+        tmp_path,
+        "second_odds_id.csv",
+        "Date,Time,HomeTeam,AwayTeam,Div,Season,MatchID,B365H,B365D,B365A\n"
+        "24/10/2026,17:00, home , AWAY ,E0,2026-2027,match-2,2.1,3.1,4.1\n",
+    )
+
+    load_historical_odds(
+        first,
+        source="football_data",
+        timezone_name="Europe/London",
+    )
+
+    with pytest.raises(FixtureIdentityError):
+        load_historical_odds(
+            second,
+            source="football_data",
+            timezone_name="Europe/London",
+        )
+
+    assert get_counts() == (1, 3)
+
+
+def test_tr_style_csv_loads_only_supported_non_c_odds_columns(tmp_path):
+    # Gerçek TR.csv başlık adları: B365/BW/PP/Avg ve kapanış (...C...) sütunları.
+    # Yükleyici yalnızca Bet365 ve Betway'in C'siz sütunlarını okumalıdır.
+    columns = [
+        "B365H", "B365D", "B365A", "BWH", "BWD", "BWA",
+        "PPH", "PPD", "PPA", "AvgH", "AvgD", "AvgA",
+        "B365CH", "B365CD", "B365CA", "BWCH", "BWCD", "BWCA",
+        "PPCH", "PPCD", "PPCA", "AvgCH", "AvgCD", "AvgCA",
+    ]
+    header = "Date,Time,HomeTeam,AwayTeam,Div,Season," + ",".join(columns) + "\n"
+
+    def row(date, home, away, base):
+        values = ",".join(f"{base + i * 0.01:.2f}" for i in range(len(columns)))
+        return f"{date},17:00,{home},{away},T1,2026-2027,{values}\n"
+
+    csv_path = write_csv(
+        tmp_path,
+        "tr_style.csv",
+        header + row("24/10/2026", "Home", "Away", 2.0)
+        + row("25/10/2026", "Home2", "Away2", 3.0),
+    )
+
+    result = load_historical_odds(
+        csv_path,
+        source="football_data",
+        timezone_name="Europe/London",
+    )
+
+    assert result["skipped"] == 0
+    assert get_counts() == (2, 12)
+
+    with get_session() as session:
+        rows = list(session.scalars(select(OddsSnapshot)))
+        assert {r.bookmaker for r in rows} == {"Bet365", "Betway"}
+        assert {r.selection for r in rows} == {"1", "X", "2"}
+
+        fixture = session.scalar(select(Fixture).where(Fixture.home_team == "Home"))
+        values = {
+            (r.bookmaker, r.selection): r.odds
+            for r in rows
+            if r.fixture_id == fixture.id
+        }
+
+    # Beklenen değerler C'siz sütunlardandır (indeks 0-5), kapanış sütunlarından değil.
+    expected = {
+        ("Bet365", "1"): 2.00, ("Bet365", "X"): 2.01, ("Bet365", "2"): 2.02,
+        ("Betway", "1"): 2.03, ("Betway", "X"): 2.04, ("Betway", "2"): 2.05,
+    }
+    assert values.keys() == expected.keys()
+    for key, value in expected.items():
+        assert abs(values[key] - value) < 1e-9
