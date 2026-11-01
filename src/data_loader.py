@@ -2,12 +2,14 @@
 
 import csv
 import hashlib
+import logging
 import re
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
+from sqlalchemy.exc import MultipleResultsFound
 
 from src.db_manager import Fixture, OddsSnapshot, get_session
 
@@ -111,28 +113,135 @@ def _parse_kickoff(
     return local_dt.astimezone(timezone.utc)
 
 
+class FixtureIdentityError(Exception):
+    """Bir CSV satırı mevcut fikstür kimliğiyle çeliştiğinde yükseltilir."""
+
+
+def _normalize_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return re.sub(r"\s+", " ", value.strip()).casefold()
+
+
+def _normalize_datetime_utc(value: datetime) -> datetime:
+    """Naive SQLite tarihlerini UTC kabul ederek normalize eder."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _make_external_id(
     source: str,
-    league: str,
-    season: str | None,
-    kickoff_utc: datetime,
+    match_date: date,
     home_team: str,
     away_team: str,
 ) -> str:
-    """Kaynakta maç kimliği yoksa kararlı bir kimlik üretir."""
+    """Yerel maç tarihine dayalı kararlı doğal kimlik üretir."""
     identity = "|".join(
         [
-            source.strip().lower(),
-            league.strip().lower(),
-            (season or "").strip().lower(),
-            kickoff_utc.isoformat(),
-            home_team.strip().lower(),
-            away_team.strip().lower(),
+            _normalize_text(source) or "",
+            _normalize_text(home_team) or "",
+            _normalize_text(away_team) or "",
+            match_date.isoformat(),
         ]
     )
-
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:40]
 
+
+def _resolve_fixture(
+    session,
+    *,
+    source: str,
+    external_id: str,
+    match_date: date,
+    source_tz: ZoneInfo,
+    home_team: str,
+    away_team: str,
+    league: str,
+    season: str | None,
+    kickoff_utc: datetime,
+    allow_relabel: bool,
+) -> Fixture | None:
+    """Fikstür kimliğini ve etiketlerini doğrular."""
+    fixture = session.scalar(
+        select(Fixture).where(
+            Fixture.source == source,
+            Fixture.external_id == external_id,
+        )
+    )
+
+    if fixture is None:
+        local_start = datetime.combine(
+            match_date - timedelta(days=1),
+            time.min,
+            tzinfo=source_tz,
+        )
+        local_end = datetime.combine(
+            match_date + timedelta(days=2),
+            time.min,
+            tzinfo=source_tz,
+        )
+        start_utc = local_start.astimezone(timezone.utc)
+        end_utc = local_end.astimezone(timezone.utc)
+
+        nearby = session.scalars(
+            select(Fixture).where(
+                Fixture.source == source,
+                Fixture.kickoff_utc >= start_utc,
+                Fixture.kickoff_utc < end_utc,
+            )
+        ).all()
+
+        for candidate in nearby:
+            if (
+                _normalize_text(candidate.home_team)
+                == _normalize_text(home_team)
+                and _normalize_text(candidate.away_team)
+                == _normalize_text(away_team)
+            ):
+                raise FixtureIdentityError(
+                    "Aynı kaynak, takımlar ve yakın maç tarihi için "
+                    "farklı external_id bulundu; mükerrer kayıt engellendi."
+                )
+        return None
+
+    if (
+        _normalize_text(fixture.home_team) != _normalize_text(home_team)
+        or _normalize_text(fixture.away_team) != _normalize_text(away_team)
+    ):
+        raise FixtureIdentityError(
+            f"external_id {external_id!r} farklı takımlarla eşleşiyor."
+        )
+
+    labels_changed = (
+        _normalize_text(fixture.league) != _normalize_text(league)
+        or _normalize_text(fixture.season) != _normalize_text(season)
+    )
+
+    if labels_changed and not allow_relabel:
+        raise FixtureIdentityError(
+            f"external_id {external_id!r} için lig/sezon uyuşmazlığı var. "
+            "Değişiklik için allow_relabel=True gereklidir."
+        )
+
+    if labels_changed:
+        fixture.league = league
+        fixture.season = season
+
+    old_kickoff = _normalize_datetime_utc(fixture.kickoff_utc)
+    new_kickoff = _normalize_datetime_utc(kickoff_utc)
+
+    if old_kickoff != new_kickoff:
+        logging.getLogger(__name__).warning(
+            "Fikstür başlangıç zamanı güncellendi: %s - %s: %s -> %s",
+            fixture.home_team,
+            fixture.away_team,
+            old_kickoff.isoformat(),
+            new_kickoff.isoformat(),
+        )
+        fixture.kickoff_utc = kickoff_utc
+
+    return fixture
 
 def _optional_int(value: str | None) -> int | None:
     """Boş veya geçersiz olmayan skor değerini tam sayıya dönüştürür."""
@@ -162,6 +271,7 @@ def load_raw_fixtures(
     league: str | None = None,
     season: str | None = None,
     timezone_name: str,
+    allow_relabel: bool = False,
 ) -> dict[str, int]:
     """CSV fikstürlerini ve varsa maç sonuçlarını veritabanına yükler.
 
@@ -171,6 +281,9 @@ def load_raw_fixtures(
     timezone_name, CSV içindeki Date/Time değerlerinin saat dilimidir.
     Örneğin İngiltere yerel saatleri için Europe/London kullanılabilir.
     """
+    if not isinstance(allow_relabel, bool):
+        raise TypeError("allow_relabel bool olmalıdır.")
+
     path = Path(file_path)
 
     if not path.is_file():
@@ -182,11 +295,7 @@ def load_raw_fixtures(
     updated = 0
     skipped = 0
 
-    with path.open(
-        "r",
-        encoding="utf-8-sig",
-        newline="",
-    ) as csv_file:
+    with path.open("r", encoding="utf-8-sig", newline="") as csv_file:
         reader = csv.DictReader(csv_file)
 
         if not reader.fieldnames:
@@ -216,21 +325,19 @@ def load_raw_fixtures(
                         or ""
                     ).strip()
 
-                    row_season = (
-                        season
-                        or row.get("Season")
-                        or None
-                    )
+                    row_season = season or row.get("Season") or None
 
                     if not home_team or not away_team or not row_league:
                         raise ValueError(
                             "HomeTeam, AwayTeam veya lig bilgisi eksik."
                         )
 
-                    kickoff_utc = _parse_kickoff(
-                        row,
-                        source_tz,
-                    )
+                    date_value = row.get("Date") or row.get("date")
+                    if not date_value:
+                        raise ValueError("CSV satırında Date sütunu boş.")
+
+                    match_date = _parse_date(date_value)
+                    kickoff_utc = _parse_kickoff(row, source_tz)
 
                     home_goals = _optional_int(
                         row.get("FTHG") or row.get("home_goals")
@@ -250,19 +357,24 @@ def load_raw_fixtures(
                         or row.get("external_id")
                         or _make_external_id(
                             source,
-                            row_league,
-                            row_season,
-                            kickoff_utc,
+                            match_date,
                             home_team,
                             away_team,
                         )
                     ).strip()
 
-                    fixture = session.scalar(
-                        select(Fixture).where(
-                            Fixture.source == source,
-                            Fixture.external_id == external_id,
-                        )
+                    fixture = _resolve_fixture(
+                        session,
+                        source=source,
+                        external_id=external_id,
+                        match_date=match_date,
+                        source_tz=source_tz,
+                        home_team=home_team,
+                        away_team=away_team,
+                        league=row_league,
+                        season=row_season,
+                        kickoff_utc=kickoff_utc,
+                        allow_relabel=allow_relabel,
                     )
 
                     if fixture is None:
@@ -286,12 +398,6 @@ def load_raw_fixtures(
                         session.flush()
                         inserted += 1
                     else:
-                        fixture.league = row_league
-                        fixture.season = row_season
-                        fixture.home_team = home_team
-                        fixture.away_team = away_team
-                        fixture.kickoff_utc = kickoff_utc
-
                         if home_goals is not None:
                             fixture.home_goals = home_goals
                             fixture.away_goals = away_goals
@@ -301,16 +407,13 @@ def load_raw_fixtures(
 
                 except (ValueError, TypeError) as exc:
                     skipped += 1
-                    print(
-                        f"Satır {line_number} atlandı: {exc}"
-                    )
+                    print(f"Satır {line_number} atlandı: {exc}")
 
     return {
         "inserted": inserted,
         "updated": updated,
         "skipped": skipped,
     }
-
 
 def load_historical_odds(
     file_path: str | Path,
@@ -319,6 +422,7 @@ def load_historical_odds(
     league: str | None = None,
     season: str | None = None,
     timezone_name: str,
+    allow_relabel: bool = False,
 ) -> dict[str, int]:
     """CSV'deki fikstürleri ve desteklenen 1-X-2 oranlarını yükler.
 
@@ -329,6 +433,9 @@ def load_historical_odds(
     için maç başlangıç zamanı kullanılır; bu değer gerçek oran
     yakalama zamanı olarak yorumlanmamalıdır.
     """
+    if not isinstance(allow_relabel, bool):
+        raise TypeError("allow_relabel bool olmalıdır.")
+
     path = Path(file_path)
 
     if not path.is_file():
@@ -340,11 +447,7 @@ def load_historical_odds(
     updated = 0
     skipped = 0
 
-    with path.open(
-        "r",
-        encoding="utf-8-sig",
-        newline="",
-    ) as csv_file:
+    with path.open("r", encoding="utf-8-sig", newline="") as csv_file:
         reader = csv.DictReader(csv_file)
 
         if not reader.fieldnames:
@@ -381,39 +484,61 @@ def load_historical_odds(
                             "Maçın lig/ev sahibi/deplasman bilgisi eksik."
                         )
 
-                    kickoff_utc = _parse_kickoff(
-                        row,
-                        source_tz,
+                    date_value = row.get("Date") or row.get("date")
+                    if not date_value:
+                        raise ValueError("CSV satırında Date sütunu boş.")
+
+                    match_date = _parse_date(date_value)
+                    kickoff_utc = _parse_kickoff(row, source_tz)
+
+                    home_goals = _optional_int(
+                        row.get("FTHG") or row.get("home_goals")
                     )
+                    away_goals = _optional_int(
+                        row.get("FTAG") or row.get("away_goals")
+                    )
+
+                    if (home_goals is None) != (away_goals is None):
+                        raise ValueError(
+                            "Ev ve deplasman skorlarının ikisi de "
+                            "dolu veya ikisi de boş olmalıdır."
+                        )
+
+                    # Validate odds before changing the fixture.
+                    parsed_odds = []
+                    for column, odds_info in ODDS_COLUMNS.items():
+                        if column not in row:
+                            continue
+                        odds = _optional_float(row.get(column))
+                        if odds is not None:
+                            parsed_odds.append((odds_info, odds))
 
                     external_id = (
                         row.get("MatchID")
                         or row.get("external_id")
                         or _make_external_id(
                             source,
-                            row_league,
-                            row_season,
-                            kickoff_utc,
+                            match_date,
                             home_team,
                             away_team,
                         )
                     ).strip()
 
-                    fixture = session.scalar(
-                        select(Fixture).where(
-                            Fixture.source == source,
-                            Fixture.external_id == external_id,
-                        )
+                    fixture = _resolve_fixture(
+                        session,
+                        source=source,
+                        external_id=external_id,
+                        match_date=match_date,
+                        source_tz=source_tz,
+                        home_team=home_team,
+                        away_team=away_team,
+                        league=row_league,
+                        season=row_season,
+                        kickoff_utc=kickoff_utc,
+                        allow_relabel=allow_relabel,
                     )
 
                     if fixture is None:
-                        home_goals = _optional_int(
-                            row.get("FTHG") or row.get("home_goals")
-                        )
-                        away_goals = _optional_int(
-                            row.get("FTAG") or row.get("away_goals")
-                        )
-
                         fixture = Fixture(
                             source=source,
                             external_id=external_id,
@@ -427,37 +552,38 @@ def load_historical_odds(
                             status=(
                                 "finished"
                                 if home_goals is not None
-                                and away_goals is not None
                                 else "scheduled"
                             ),
                         )
                         session.add(fixture)
                         session.flush()
+                    elif home_goals is not None:
+                        fixture.home_goals = home_goals
+                        fixture.away_goals = away_goals
+                        fixture.status = "finished"
 
-                    for column, odds_info in ODDS_COLUMNS.items():
-                        if column not in row:
-                            continue
-
+                    for odds_info, odds in parsed_odds:
                         bookmaker, market, selection = odds_info
-                        odds = _optional_float(row.get(column))
 
-                        if odds is None:
-                            continue
-
-                        # Standart tarihsel CSV'de gerçek oran yakalama
-                        # zamanı olmayabilir; bu nedenle maç zamanı proxy'dir.
+                        # Gerçek yakalama zamanı yoksa maç zamanı proxy'dir.
                         captured_at = kickoff_utc
 
-                        existing = session.scalar(
+                        matches = session.scalars(
                             select(OddsSnapshot).where(
                                 OddsSnapshot.fixture_id == fixture.id,
                                 OddsSnapshot.bookmaker == bookmaker,
                                 OddsSnapshot.market == market,
                                 OddsSnapshot.selection == selection,
-                                OddsSnapshot.captured_at == captured_at,
                                 OddsSnapshot.source == source,
+                            ).limit(2)
+                        ).all()
+
+                        if len(matches) > 1:
+                            raise MultipleResultsFound(
+                                "Birden fazla eslesen oran kaydi bulundu."
                             )
-                        )
+
+                        existing = matches[0] if matches else None
 
                         if existing is None:
                             session.add(
@@ -475,13 +601,12 @@ def load_historical_odds(
                             inserted += 1
                         else:
                             existing.odds = odds
+                            existing.captured_at = captured_at
                             updated += 1
 
                 except (ValueError, TypeError) as exc:
                     skipped += 1
-                    print(
-                        f"Satır {line_number} atlandı: {exc}"
-                    )
+                    print(f"Satır {line_number} atlandı: {exc}")
 
     return {
         "inserted": inserted,
