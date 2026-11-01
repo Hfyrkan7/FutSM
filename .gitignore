@@ -23,3 +23,5 @@ data/raw_fixtures/*
 logs/
 *.bak_*
 test_backup_*/
+
+database/archive/
