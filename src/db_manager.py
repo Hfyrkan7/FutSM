@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -133,6 +134,53 @@ class TeamStat(Base):
         Index("ix_team_stats_team_as_of", "team_name", "as_of"),
         Index("ix_team_stats_league_season", "league", "season"),
     )
+
+
+class FixtureStats(Base):
+    """Mac bazli, takim tarafina ait ham istatistik olcumleri."""
+
+    __tablename__ = "fixture_stats"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fixture_id: Mapped[int] = mapped_column(
+        ForeignKey("fixtures.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    team_side: Mapped[str] = mapped_column(String(10), nullable=False)
+    stat_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    stat_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    provider: Mapped[str] = mapped_column(String(100), nullable=False)
+    period: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="full_time",
+        server_default="full_time",
+    )
+    collected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "team_side IN ('home', 'away')",
+            name="ck_fixture_stats_team_side",
+        ),
+        Index(
+            "ix_fixture_stats_fixture_side_name",
+            "fixture_id", "team_side", "stat_name",
+        ),
+        Index(
+            "ix_fixture_stats_fixture_provider_time",
+            "fixture_id", "provider", "collected_at",
+        ),
+    )
+
 
 
 class OddsSnapshot(Base):
