@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
     create_engine,
     event,
     func,
@@ -178,6 +179,12 @@ class FixtureStats(Base):
         Index(
             "ix_fixture_stats_fixture_provider_time",
             "fixture_id", "provider", "collected_at",
+        ),
+        Index(
+            "uq_fixture_stats_untimestamped",
+            "fixture_id", "team_side", "stat_name", "provider", "period",
+            unique=True,
+            sqlite_where=text("collected_at IS NULL"),
         ),
     )
 
