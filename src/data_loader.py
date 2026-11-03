@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import select
 from sqlalchemy.exc import MultipleResultsFound
 
-from src.db_manager import Fixture, OddsSnapshot, get_session
+from src.db_manager import Fixture, FixtureStats, OddsSnapshot, get_session
 
 
 # Football-Data CSV dosyalarında yaygın kullanılan 1-X-2 oran sütunları.
@@ -32,6 +32,23 @@ ODDS_COLUMNS = {
     "VCH": ("VC Bet", "1X2", "1"),
     "VCD": ("VC Bet", "1X2", "X"),
     "VCA": ("VC Bet", "1X2", "2"),
+}
+
+STAT_COLUMNS = {
+    "HxG": ("home", "xg"),
+    "AxG": ("away", "xg"),
+    "HS": ("home", "shots"),
+    "AS": ("away", "shots"),
+    "HST": ("home", "shots_on_target"),
+    "AST": ("away", "shots_on_target"),
+    "HF": ("home", "fouls"),
+    "AF": ("away", "fouls"),
+    "HC": ("home", "corners"),
+    "AC": ("away", "corners"),
+    "HY": ("home", "yellow_cards"),
+    "AY": ("away", "yellow_cards"),
+    "HR": ("home", "red_cards"),
+    "AR": ("away", "red_cards"),
 }
 
 
@@ -608,6 +625,182 @@ def load_historical_odds(
                 except (ValueError, TypeError) as exc:
                     skipped += 1
                     print(f"Satır {line_number} atlandı: {exc}")
+
+    return {
+        "inserted": inserted,
+        "updated": updated,
+        "skipped": skipped,
+    }
+
+
+def load_historical_stats(
+    file_path: str | Path,
+    *,
+    source: str,
+) -> dict[str, int]:
+    """Mevcut fikstürlerle eşleşen maç istatistiklerini yükler.
+
+    Fixture kayıtları oluşturulmaz veya güncellenmez.
+    İstatistik sağlayıcısı olarak source değeri kullanılır.
+    """
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("source boş olmayan bir metin olmalıdır.")
+
+    source = source.strip()
+    path = Path(file_path)
+
+    if not path.is_file():
+        raise FileNotFoundError(f"CSV dosyası bulunamadı: {path}")
+
+    inserted = 0
+    updated = 0
+    skipped = 0
+
+    with path.open("r", encoding="utf-8-sig", newline="") as csv_file:
+        reader = csv.DictReader(csv_file)
+
+        if not reader.fieldnames:
+            raise ValueError("CSV dosyasında başlık satırı bulunamadı.")
+
+        headers = {name.strip() for name in reader.fieldnames if name}
+        required_stats = set(STAT_COLUMNS)
+
+        missing_stats = required_stats - headers
+        if missing_stats:
+            raise ValueError(
+                "CSV istatistik sütunları eksik: "
+                + ", ".join(sorted(missing_stats))
+            )
+
+        with get_session() as session:
+            for line_number, raw_row in enumerate(reader, start=2):
+                row = _clean_row(raw_row)
+
+                try:
+                    home_team = (
+                        row.get("HomeTeam")
+                        or row.get("home_team")
+                        or ""
+                    ).strip()
+                    away_team = (
+                        row.get("AwayTeam")
+                        or row.get("away_team")
+                        or ""
+                    ).strip()
+
+                    if not home_team or not away_team:
+                        raise ValueError(
+                            "Ev sahibi veya deplasman takımı eksik."
+                        )
+
+                    date_value = row.get("Date") or row.get("date")
+                    if not date_value:
+                        raise ValueError("CSV satırında Date sütunu boş.")
+
+                    match_date = _parse_date(date_value)
+
+                    parsed_stats = []
+                    for column, (team_side, stat_name) in STAT_COLUMNS.items():
+                        raw_value = row.get(column)
+
+                        if raw_value is None or not raw_value.strip():
+                            stat_value = None
+                        else:
+                            stat_value = float(
+                                raw_value.strip().replace(",", ".")
+                            )
+                            if not math.isfinite(stat_value):
+                                raise ValueError(
+                                    f"{column} sonlu bir sayı olmalıdır."
+                                )
+
+                        parsed_stats.append(
+                            (team_side, stat_name, stat_value)
+                        )
+
+                    external_id = (
+                        row.get("MatchID")
+                        or row.get("external_id")
+                        or ""
+                    ).strip()
+
+                    if not external_id:
+                        external_id = _make_external_id(
+                            source,
+                            match_date,
+                            home_team,
+                            away_team,
+                        )
+
+                except (ValueError, TypeError) as exc:
+                    skipped += 1
+                    logging.getLogger(__name__).warning(
+                        "Satir %s atlandi: %s", line_number, exc
+                    )
+                    continue
+
+                fixtures = session.scalars(
+                    select(Fixture).where(
+                        Fixture.source == source,
+                        Fixture.external_id == external_id,
+                    ).limit(2)
+                ).all()
+
+                if len(fixtures) > 1:
+                    raise FixtureIdentityError(
+                        f"Birden fazla fixture eşleşti: {external_id}"
+                    )
+
+                if not fixtures:
+                    raise FixtureIdentityError(
+                        f"Fixture bulunamadı: {external_id}"
+                    )
+
+                fixture = fixtures[0]
+
+                if (
+                    _normalize_text(fixture.home_team)
+                    != _normalize_text(home_team)
+                    or _normalize_text(fixture.away_team)
+                    != _normalize_text(away_team)
+                ):
+                    raise FixtureIdentityError(
+                        f"Takım kimliği uyuşmuyor: {external_id}"
+                    )
+
+                for team_side, stat_name, stat_value in parsed_stats:
+                    matches = session.scalars(
+                        select(FixtureStats).where(
+                            FixtureStats.fixture_id == fixture.id,
+                            FixtureStats.team_side == team_side,
+                            FixtureStats.stat_name == stat_name,
+                            FixtureStats.provider == source,
+                            FixtureStats.period == "full_time",
+                            FixtureStats.collected_at.is_(None),
+                        ).limit(2)
+                    ).all()
+
+                    if len(matches) > 1:
+                        raise MultipleResultsFound(
+                            "Birden fazla eşleşen istatistik kaydı bulundu."
+                        )
+
+                    if not matches:
+                        session.add(
+                            FixtureStats(
+                                fixture_id=fixture.id,
+                                team_side=team_side,
+                                stat_name=stat_name,
+                                stat_value=stat_value,
+                                provider=source,
+                                period="full_time",
+                                collected_at=None,
+                            )
+                        )
+                        inserted += 1
+                    else:
+                        matches[0].stat_value = stat_value
+                        updated += 1
 
     return {
         "inserted": inserted,
