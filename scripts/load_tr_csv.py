@@ -43,9 +43,6 @@ DEFAULT_CSV = ROOT / "data" / "historical_odds" / "TR.csv"
 PRODUCTION_DB_NAME = "football_engine.db"
 DEFAULT_REBUILD_DB_NAME = "football_engine_rebuild.db"
 DEFAULT_COMPARE_DB_NAME = "scratch_loadtest.db"
-KNOWN_PRODUCTION_SHA256 = (
-    "A53B8234C05CDAF0EEEA9B49CCB9FE7C02F29F39A3D803C31DE50AF0187595F0"
-)
 
 DEFAULT_SOURCE = "football_data"
 DEFAULT_SEASON = "2026-2027"
@@ -183,13 +180,19 @@ def print_problems(problems: list[str], limit: int = MAX_PRINTED_PROBLEMS) -> No
 # --------------------------------------------------------------------------
 
 
-def analyze_csv(csv_path: Path, odds_columns: dict, league: str | None = None) -> dict:
+def analyze_csv(
+    csv_path: Path,
+    odds_columns: dict,
+    stats_columns: dict,
+    league: str | None = None,
+) -> dict:
     """CSV'den beklenen benzersiz fikstür ve oran sayısını hesaplar.
 
     Yükleyiciyi çağırmaz. Yükleyicinin atlayacağı satırlar ``problems`` içinde raporlanır.
     """
     fixture_keys: set = set()
     odds_keys: set = set()
+    stats_values: dict = {}
     problems: list[str] = []
     rows = 0
 
@@ -197,6 +200,10 @@ def analyze_csv(csv_path: Path, odds_columns: dict, league: str | None = None) -
         reader = csv.DictReader(handle)
         if not reader.fieldnames:
             raise ValueError("CSV dosyasında başlık satırı bulunamadı.")
+        headers = {name.strip() for name in reader.fieldnames if name}
+        missing_stats = set(stats_columns) - headers
+        if missing_stats:
+            raise ValueError("CSV istatistik sütunları eksik: " + ", ".join(sorted(missing_stats)))
 
         for line_number, raw_row in enumerate(reader, start=2):
             rows += 1
@@ -226,6 +233,17 @@ def analyze_csv(csv_path: Path, odds_columns: dict, league: str | None = None) -
                     if opt_float(row.get(column)) is not None:
                         row_odds.append(tuple(odds_info))
 
+                row_stats = {}
+                for column in stats_columns:
+                    raw_value = row.get(column)
+                    if raw_value is None or not raw_value.strip():
+                        row_stats[column] = None
+                    else:
+                        value = float(raw_value.replace(",", "."))
+                        if not math.isfinite(value):
+                            raise ValueError(f"{column} sonlu bir sayı olmalıdır.")
+                        row_stats[column] = value
+
                 external = (row.get("MatchID") or row.get("external_id") or "").strip()
                 if external:
                     key = ("id", external)
@@ -236,13 +254,21 @@ def analyze_csv(csv_path: Path, odds_columns: dict, league: str | None = None) -
                 continue
 
             fixture_keys.add(key)
+            # Aynı doğal anahtarlı satırlar yükleyicide aynı fixture_stats kayıtlarını
+            # günceller; son satırın NULL/0 dağılımı DB'de kalır.
+            stats_values[key] = row_stats
             for odds_info in row_odds:
                 odds_keys.add((key,) + odds_info)
 
+    stats_nulls = sum(value is None for row in stats_values.values() for value in row.values())
+    stats_zeros = sum(value == 0.0 for row in stats_values.values() for value in row.values())
     return {
         "rows": rows,
         "fixtures": len(fixture_keys),
         "odds": len(odds_keys),
+        "stats": len(fixture_keys) * len(stats_columns),
+        "stats_nulls": stats_nulls,
+        "stats_zeros": stats_zeros,
         "problems": problems,
     }
 
@@ -371,12 +397,59 @@ def compare_snapshots(name_a: str, snap_a: dict, name_b: str, snap_b: dict) -> l
     return problems
 
 
+def schema_signature_from_metadata(metadata) -> dict[tuple[str, str], str | None]:
+    """SQLite DDL imzasını ORM metadata'sından geçici bellek DB'sinde üretir."""
+    from sqlalchemy import create_engine  # geç içe aktarım
+
+    memory_engine = create_engine("sqlite:///:memory:")
+    try:
+        metadata.create_all(memory_engine)
+        with memory_engine.connect() as connection:
+            rows = connection.exec_driver_sql(
+                "SELECT type, name, sql FROM sqlite_master "
+                "WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%' "
+                "ORDER BY type, name"
+            ).all()
+        return {(kind, name): " ".join((sql or "").split()) for kind, name, sql in rows}
+    finally:
+        memory_engine.dispose()
+
+
+def verify_schema_matches_metadata(db_path: Path, metadata) -> list[str]:
+    """DB'nin tablo ve indeks DDL'sini Base.metadata.create_all çıktısıyla karşılaştırır."""
+    expected = schema_signature_from_metadata(metadata)
+    con = open_readonly(db_path)
+    try:
+        rows = con.execute(
+            "SELECT type, name, sql FROM sqlite_master "
+            "WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%' "
+            "ORDER BY type, name"
+        ).fetchall()
+    finally:
+        con.close()
+    actual = {(kind, name): " ".join((sql or "").split()) for kind, name, sql in rows}
+    problems = []
+    for key in sorted(set(expected) - set(actual)):
+        problems.append(f"ORM şemasında var, DB'de eksik: {key[0]} {key[1]}")
+    for key in sorted(set(actual) - set(expected)):
+        problems.append(f"DB'de ORM metadata dışında: {key[0]} {key[1]}")
+    for key in sorted(set(expected) & set(actual)):
+        if expected[key] != actual[key]:
+            problems.append(f"DDL farklı: {key[0]} {key[1]}")
+    return problems
+
+
 def verify_db(
     db_path: Path,
     expected_fixtures: int,
     expected_odds: int,
     compare_path: Path | None,
     timezone_name: str,
+    *,
+    expected_stats: int | None = None,
+    expected_stats_nulls: int | None = None,
+    expected_stats_zeros: int | None = None,
+    metadata=None,
 ) -> tuple[list[str], dict]:
     """Rebuild DB'yi salt-okunur doğrular: bütünlük, sayılar ve referans DB karşılaştırması."""
     problems: list[str] = []
@@ -393,17 +466,53 @@ def verify_db(
 
         fixtures = con.execute("SELECT COUNT(*) FROM fixtures").fetchone()[0]
         odds = con.execute("SELECT COUNT(*) FROM odds_snapshots").fetchone()[0]
+        odds_type_distribution = con.execute(
+            "SELECT odds_type, COUNT(*) FROM odds_snapshots GROUP BY odds_type ORDER BY odds_type"
+        ).fetchall()
+        stats = con.execute("SELECT COUNT(*) FROM fixture_stats").fetchone()[0]
+        stats_nulls = con.execute(
+            "SELECT COUNT(*) FROM fixture_stats WHERE stat_value IS NULL"
+        ).fetchone()[0]
+        stats_zeros = con.execute(
+            "SELECT COUNT(*) FROM fixture_stats WHERE stat_value = 0.0"
+        ).fetchone()[0]
+        duplicate_stats = con.execute(
+            "SELECT COUNT(*) FROM (SELECT fixture_id, team_side, stat_name, provider, period "
+            "FROM fixture_stats "
+            "GROUP BY fixture_id, team_side, stat_name, provider, period HAVING COUNT(*) > 1)"
+        ).fetchone()[0]
         leagues = [r[0] for r in con.execute("SELECT DISTINCT league FROM fixtures ORDER BY 1")]
         seasons = [r[0] for r in con.execute("SELECT DISTINCT season FROM fixtures ORDER BY 1")]
     finally:
         con.close()
 
-    info = {"fixtures": fixtures, "odds": odds, "leagues": leagues, "seasons": seasons}
+    info = {
+        "fixtures": fixtures, "odds": odds, "stats": stats,
+        "stats_nulls": stats_nulls, "stats_zeros": stats_zeros,
+        "duplicate_stats": duplicate_stats, "odds_type_distribution": odds_type_distribution,
+        "leagues": leagues, "seasons": seasons,
+    }
 
     if fixtures != expected_fixtures:
         problems.append(f"Fikstür sayısı farklı: DB={fixtures}, beklenen={expected_fixtures}")
     if odds != expected_odds:
         problems.append(f"Oran sayısı farklı: DB={odds}, beklenen={expected_odds}")
+    if odds_type_distribution != ([ ("unknown", odds) ] if odds else []):
+        problems.append(f"odds_type dağılımı beklenen unknown değil: {odds_type_distribution}")
+    if expected_stats is not None and stats != expected_stats:
+        problems.append(f"İstatistik sayısı farklı: DB={stats}, beklenen={expected_stats}")
+    if expected_stats_nulls is not None and stats_nulls != expected_stats_nulls:
+        problems.append(
+            f"NULL istatistik sayısı farklı: DB={stats_nulls}, beklenen={expected_stats_nulls}"
+        )
+    if expected_stats_zeros is not None and stats_zeros != expected_stats_zeros:
+        problems.append(
+            f"0.0 istatistik sayısı farklı: DB={stats_zeros}, beklenen={expected_stats_zeros}"
+        )
+    if duplicate_stats:
+        problems.append(f"Tekrarlı fixture_stats doğal anahtar grubu: {duplicate_stats}")
+    if metadata is not None:
+        problems.extend(verify_schema_matches_metadata(db_path, metadata))
 
     if compare_path is not None:
         snap_new = load_db_snapshot(db_path, timezone_name)
@@ -568,7 +677,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--promote", action="store_true", help="Doğrulanmış rebuild DB'yi üretime geçir.")
     mode.add_argument("--verify-only", action="store_true", help="Yüklemeden, mevcut rebuild DB'yi doğrula.")
-    parser.add_argument("--prod-sha256", default=KNOWN_PRODUCTION_SHA256, help="Beklenen eski üretim DB SHA-256.")
+    parser.add_argument("--prod-sha256", default=None, help="Terfi için zorunlu beklenen üretim DB SHA-256.")
     parser.add_argument("--archive-name", default=None, help="Arşiv dosya adı (varsayılan tarihli ad).")
     parser.add_argument("--yes", action="store_true", help="--promote için etkileşimli onayı atla.")
     return parser.parse_args(argv)
@@ -595,10 +704,12 @@ def import_project(rebuild_name: str, rebuild_path: Path, prod_path: Path):
         raise RefusedError("Hedef üretim DB'siyle aynı dosyaya çözümleniyor.")
     out(f"Hedef rebuild DB : {target}")
 
-    from src.data_loader import ODDS_COLUMNS, load_historical_odds  # noqa: PLC0415
-    from src.db_manager import engine, init_db  # noqa: PLC0415
+    from src.data_loader import (  # noqa: PLC0415
+        ODDS_COLUMNS, STAT_COLUMNS, load_historical_odds, load_historical_stats,
+    )
+    from src.db_manager import Base, engine, init_db  # noqa: PLC0415
 
-    return engine, init_db, ODDS_COLUMNS, load_historical_odds
+    return engine, init_db, ODDS_COLUMNS, STAT_COLUMNS, load_historical_odds, load_historical_stats, Base.metadata
 
 
 def setup(args: argparse.Namespace) -> dict:
@@ -623,8 +734,8 @@ def setup(args: argparse.Namespace) -> dict:
     }
 
 
-def compute_expectation(args, csv_path: Path, odds_columns: dict) -> tuple[int, int]:
-    analysis = analyze_csv(csv_path, odds_columns)
+def compute_expectation(args, csv_path: Path, odds_columns: dict, stats_columns: dict) -> dict:
+    analysis = analyze_csv(csv_path, odds_columns, stats_columns)
     out(f"CSV analizi      : {analysis['rows']} satır, {analysis['fixtures']} benzersiz maç, "
         f"{analysis['odds']} geçerli oran")
     if analysis["problems"]:
@@ -636,18 +747,29 @@ def compute_expectation(args, csv_path: Path, odds_columns: dict) -> tuple[int, 
     expected_odds = analysis["odds"] if args.expect_odds is None else args.expect_odds
     if args.expect_fixtures is not None or args.expect_odds is not None:
         out(f"Beklenen değerler komut satırından geçersiz kılındı: fikstür={expected_fixtures}, oran={expected_odds}")
-    return expected_fixtures, expected_odds
+    analysis["expected_fixtures"] = expected_fixtures
+    analysis["expected_odds"] = expected_odds
+    return analysis
 
 
-def run_verification(args, paths: dict, expected: tuple[int, int]) -> list[str]:
+def run_verification(
+    args: argparse.Namespace, paths: dict, expected: dict, metadata=None
+) -> list[str]:
     compare_path = paths["compare_path"]
     if compare_path is not None and not compare_path.is_file():
         return [f"Karşılaştırma DB'si bulunamadı: {compare_path} (atlamak için --no-compare)"]
 
     problems, info = verify_db(
-        paths["rebuild_path"], expected[0], expected[1], compare_path, args.timezone
+        paths["rebuild_path"], expected["expected_fixtures"], expected["expected_odds"],
+        compare_path, args.timezone,
+        expected_stats=expected["stats"],
+        expected_stats_nulls=expected["stats_nulls"],
+        expected_stats_zeros=expected["stats_zeros"],
+        metadata=metadata,
     )
     out(f"Rebuild DB içeriği: {info['fixtures']} maç, {info['odds']} oran, "
+        f"{info['stats']} istatistik (NULL={info['stats_nulls']}, 0.0={info['stats_zeros']}), "
+        f"odds_type={info['odds_type_distribution']}, "
         f"lig={info['leagues']}, sezon={info['seasons']}")
     if compare_path is None:
         out("Referans DB karşılaştırması atlandı (--no-compare).")
@@ -671,25 +793,24 @@ def run_build(args: argparse.Namespace) -> int:
     if prod_hash_before is None:
         out(f"Uyarı: üretim DB bulunamadı: {prod_path}")
     else:
-        same = prod_hash_before == args.prod_sha256.strip().upper()
-        out(f"Üretim DB SHA-256: {prod_hash_before} ({'beklenenle eşleşiyor' if same else 'BEKLENENLE EŞLEŞMİYOR'})")
+        out(f"Üretim DB SHA-256 (başlangıç): {prod_hash_before}")
 
-    engine, init_db, odds_columns, load_historical_odds = import_project(
+    (engine, init_db, odds_columns, stats_columns, load_historical_odds,
+     load_historical_stats, metadata) = import_project(
         args.rebuild_db_name, rebuild_path, prod_path
     )
     try:
-        expected = compute_expectation(args, paths["csv_path"], odds_columns)
+        expected = compute_expectation(args, paths["csv_path"], odds_columns, stats_columns)
 
         init_db()
         out("Yükleme başlıyor...")
         try:
-            result = load_historical_odds(
-                paths["csv_path"],
-                source=args.source,
-                league=None,
-                season=args.season,
-                timezone_name=args.timezone,
+            odds_result = load_historical_odds(
+                paths["csv_path"], source=args.source, league=None,
+                season=args.season, timezone_name=args.timezone,
             )
+            stats_result = load_historical_stats(paths["csv_path"], source=args.source)
+            result = {"odds": odds_result, "stats": stats_result}
         except Exception as exc:  # noqa: BLE001 (her hata raporlanıp işlem durdurulur)
             out(f"YÜKLEME HATASI ({type(exc).__name__}): {exc}")
             out(f"Rebuild DB incelemek için yerinde bırakıldı: {rebuild_path}")
@@ -698,12 +819,13 @@ def run_build(args: argparse.Namespace) -> int:
     finally:
         engine.dispose()
 
-    if result.get("skipped", 0) != 0:
-        out(f"BAŞARISIZ: skipped = {result['skipped']} (0 olmalı). Atlanan satırlar yukarıda yazıldı.")
+    skipped = result["odds"].get("skipped", 0) + result["stats"].get("skipped", 0)
+    if skipped != 0:
+        out(f"BAŞARISIZ: toplam skipped = {skipped} (0 olmalı). Oran={result['odds']}, istatistik={result['stats']}")
         out(f"Rebuild DB incelemek için yerinde bırakıldı: {rebuild_path}")
         return EXIT_VERIFY_FAILED
 
-    problems = run_verification(args, paths, expected)
+    problems = run_verification(args, paths, expected, metadata)
 
     if prod_hash_before is not None:
         prod_hash_after = sha256_file(prod_path)
@@ -718,7 +840,7 @@ def run_build(args: argparse.Namespace) -> int:
         return EXIT_VERIFY_FAILED
 
     out("")
-    out("BAŞARILI: yükleme ve tüm doğrulamalar geçti. Üretim DB'sine dokunulmadı.")
+    out("BAŞARILI: oran/istatistik yüklemesi ve tüm doğrulamalar geçti. Üretim DB'sine dokunulmadı.")
     out("Üretime geçiş için ayrı bir adım gerekir:  python scripts\\load_tr_csv.py --promote")
     return EXIT_OK
 
@@ -729,10 +851,11 @@ def run_verify_only(args: argparse.Namespace) -> int:
     if not rebuild_path.is_file():
         raise RefusedError(f"Rebuild DB bulunamadı: {rebuild_path}")
 
-    engine, _init_db, odds_columns, _loader = import_project(args.rebuild_db_name, rebuild_path, prod_path)
+    (engine, _init_db, odds_columns, stats_columns, _odds_loader,
+     _stats_loader, metadata) = import_project(args.rebuild_db_name, rebuild_path, prod_path)
     engine.dispose()
-    expected = compute_expectation(args, paths["csv_path"], odds_columns)
-    problems = run_verification(args, paths, expected)
+    expected = compute_expectation(args, paths["csv_path"], odds_columns, stats_columns)
+    problems = run_verification(args, paths, expected, metadata)
     if problems:
         out(f"DOĞRULAMA BAŞARISIZ: {len(problems)} sorun")
         print_problems(problems)
@@ -760,12 +883,16 @@ def run_promote(args: argparse.Namespace) -> int:
     if not prod_path.is_file():
         raise RefusedError(f"Üretim DB bulunamadı: {prod_path}")
 
-    engine, _init_db, odds_columns, _loader = import_project(args.rebuild_db_name, rebuild_path, prod_path)
+    if not args.prod_sha256 or not re.fullmatch(r"[0-9a-fA-F]{64}", args.prod_sha256):
+        raise RefusedError("--promote için geçerli 64 karakterlik --prod-sha256 zorunludur.")
+
+    (engine, _init_db, odds_columns, stats_columns, _odds_loader,
+     _stats_loader, metadata) = import_project(args.rebuild_db_name, rebuild_path, prod_path)
     engine.dispose()
 
     out("Terfi öncesi yeniden doğrulama (salt-okunur):")
-    expected = compute_expectation(args, paths["csv_path"], odds_columns)
-    problems = run_verification(args, paths, expected)
+    expected = compute_expectation(args, paths["csv_path"], odds_columns, stats_columns)
+    problems = run_verification(args, paths, expected, metadata)
     if problems:
         out(f"DOĞRULAMA BAŞARISIZ: {len(problems)} sorun; terfi yapılmadı.")
         print_problems(problems)
@@ -804,9 +931,33 @@ def run_promote(args: argparse.Namespace) -> int:
     try:
         fixtures = con.execute("SELECT COUNT(*) FROM fixtures").fetchone()[0]
         odds = con.execute("SELECT COUNT(*) FROM odds_snapshots").fetchone()[0]
+        stats = con.execute("SELECT COUNT(*) FROM fixture_stats").fetchone()[0]
+        odds_types = con.execute(
+            "SELECT odds_type, COUNT(*) FROM odds_snapshots GROUP BY odds_type ORDER BY odds_type"
+        ).fetchall()
+        integrity = [row[0] for row in con.execute("PRAGMA integrity_check")]
+        fk_violations = list(con.execute("PRAGMA foreign_key_check"))
     finally:
         con.close()
-    out(f"  Yeni üretim DB içeriği: {fixtures} maç, {odds} oran")
+    if integrity != ["ok"] or fk_violations:
+        raise CriticalError(
+            f"Terfi sonrası DB bütünlük kontrolü başarısız: integrity={integrity}, "
+            f"foreign_key_violations={len(fk_violations)}"
+        )
+    schema_problems = verify_schema_matches_metadata(prod_path, metadata)
+    if schema_problems:
+        raise CriticalError("Terfi sonrası ORM şema doğrulaması başarısız: " + "; ".join(schema_problems))
+    if (fixtures != expected["expected_fixtures"] or odds != expected["expected_odds"]
+            or stats != expected["stats"] or odds_types != [("unknown", odds)]):
+        raise CriticalError(
+            "Terfi sonrası içerik beklenenle uyuşmuyor: "
+            f"fixtures={fixtures}/{expected['expected_fixtures']}, "
+            f"odds={odds}/{expected['expected_odds']}, "
+            f"stats={stats}/{expected['stats']}, odds_type={odds_types}"
+        )
+    out(f"  Yeni üretim DB içeriği: {fixtures} maç, {odds} oran, {stats} istatistik")
+    out(f"  odds_type dağılımı: {odds_types}")
+    out("  ORM şeması: eşleşiyor")
     return EXIT_OK
 
 

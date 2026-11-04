@@ -30,6 +30,25 @@ CREATE TABLE fixtures (
     status VARCHAR(30) NOT NULL DEFAULT 'scheduled',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE fixture_stats (
+    id INTEGER NOT NULL PRIMARY KEY,
+    fixture_id INTEGER NOT NULL,
+    team_side VARCHAR(10) NOT NULL CHECK (team_side IN ('home', 'away')),
+    stat_name VARCHAR(100) NOT NULL,
+    stat_value FLOAT,
+    provider VARCHAR(100) NOT NULL,
+    period VARCHAR(20) NOT NULL DEFAULT 'full_time',
+    collected_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(fixture_id) REFERENCES fixtures (id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX uq_fixture_stats_untimestamped
+ON fixture_stats (fixture_id, team_side, stat_name, provider, period)
+WHERE collected_at IS NULL;
+CREATE INDEX ix_fixture_stats_fixture_side_name
+ON fixture_stats (fixture_id, team_side, stat_name);
+CREATE INDEX ix_fixture_stats_fixture_provider_time
+ON fixture_stats (fixture_id, provider, collected_at);
 CREATE TABLE odds_snapshots (
     id INTEGER NOT NULL PRIMARY KEY,
     fixture_id INTEGER NOT NULL,
@@ -39,6 +58,7 @@ CREATE TABLE odds_snapshots (
     odds FLOAT NOT NULL,
     captured_at DATETIME NOT NULL,
     source VARCHAR(150),
+    odds_type VARCHAR(20) NOT NULL DEFAULT 'unknown',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
     FOREIGN KEY(fixture_id) REFERENCES fixtures (id) ON DELETE CASCADE
 );
@@ -100,7 +120,16 @@ def test_analyze_csv_counts_distinct_fixtures_and_odds(tmp_path):
         "14/08/2026,19:30,  galatasaray ,CORUM,T1,2.1,3.1,4.1\n",
     )
 
-    result = script.analyze_csv(csv_path, ODDS_COLUMNS)
+    stats_columns = {f"S{i}": ("home", f"stat_{i}") for i in range(14)}
+    # Bu testte istatistik sütunları da CSV başlığında bulunmalı.
+    csv_path.write_text(
+        csv_path.read_text(encoding="utf-8").replace(
+            "Date,Time,HomeTeam,AwayTeam,Div,B365H,B365D,B365A",
+            "Date,Time,HomeTeam,AwayTeam,Div,B365H,B365D,B365A," + ",".join(stats_columns),
+        ).replace("\n", "," + ",".join([""] * 14) + "\n"),
+        encoding="utf-8",
+    )
+    result = script.analyze_csv(csv_path, ODDS_COLUMNS, stats_columns)
 
     assert result["problems"] == []
     assert result["rows"] == 3
@@ -119,12 +148,31 @@ def test_analyze_csv_reports_invalid_rows_and_excludes_them(tmp_path):
         "17/08/2026,25:99,I,J,T1,1,0,2.0,3.0,4.0\n",
     )
 
-    result = script.analyze_csv(csv_path, ODDS_COLUMNS)
+    stats_columns = {f"S{i}": ("home", f"stat_{i}") for i in range(14)}
+    content = csv_path.read_text(encoding="utf-8").splitlines()
+    content[0] += "," + ",".join(stats_columns)
+    content[1:] = [line + "," + ",".join([""] * 14) for line in content[1:]]
+    csv_path.write_text("\n".join(content) + "\n", encoding="utf-8")
+    result = script.analyze_csv(csv_path, ODDS_COLUMNS, stats_columns)
 
     assert result["fixtures"] == 1
     assert result["odds"] == 3
     assert len(result["problems"]) == 4
     assert "satır 3" in result["problems"][0]
+
+
+
+def test_analyze_csv_counts_stats_and_preserves_null_vs_zero(tmp_path):
+    stats_columns = {"HS": ("home", "shots"), "AS": ("away", "shots")}
+    csv_path = write_csv(
+        tmp_path,
+        "Date,Time,HomeTeam,AwayTeam,Div,B365H,B365D,B365A,HS,AS\n"
+        "14/08/2026,19:30,A,B,T1,2.0,3.0,4.0,0,\n",
+    )
+    result = script.analyze_csv(csv_path, ODDS_COLUMNS, stats_columns)
+    assert result["stats"] == 2
+    assert result["stats_nulls"] == 1
+    assert result["stats_zeros"] == 1
 
 
 # ------------------------------------------------------------ hedef güvenliği
@@ -223,6 +271,69 @@ def test_verify_db_reports_count_mismatch_and_passes_when_equal(tmp_path):
     assert any("Oran sayısı farklı" in p for p in problems)
 
 
+
+def test_prod_sha256_has_no_stale_default():
+    args = script.parse_args([])
+    assert args.prod_sha256 is None
+    args = script.parse_args(["--promote", "--prod-sha256", "a" * 64])
+    assert args.prod_sha256 == "a" * 64
+
+
+
+def test_verify_db_checks_stats_counts_null_zero_and_duplicate_groups(tmp_path):
+    db = make_db(tmp_path / "stats.db", sample_fixtures())
+    con = sqlite3.connect(db)
+    fixture_id = con.execute("SELECT id FROM fixtures").fetchone()[0]
+    con.executemany(
+        "INSERT INTO fixture_stats (fixture_id, team_side, stat_name, stat_value, provider, period) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (fixture_id, "home", "shots", 0.0, "football_data", "full_time"),
+            (fixture_id, "away", "shots", None, "football_data", "full_time"),
+        ],
+    )
+    con.commit()
+    con.close()
+
+    problems, info = script.verify_db(
+        db, 1, 3, None, "Europe/London",
+        expected_stats=2, expected_stats_nulls=1, expected_stats_zeros=1,
+    )
+    assert problems == []
+    assert info["stats"] == 2
+    assert info["stats_nulls"] == 1
+    assert info["stats_zeros"] == 1
+
+    problems, _ = script.verify_db(
+        db, 1, 3, None, "Europe/London", expected_stats=3,
+        expected_stats_nulls=0, expected_stats_zeros=0,
+    )
+    assert any("İstatistik sayısı farklı" in problem for problem in problems)
+    assert any("NULL istatistik sayısı farklı" in problem for problem in problems)
+    assert any("0.0 istatistik sayısı farklı" in problem for problem in problems)
+
+
+def test_verify_schema_matches_metadata_uses_memory_database(tmp_path):
+    sqlalchemy = pytest.importorskip("sqlalchemy")
+    from sqlalchemy import Column, Integer, MetaData, Table, Index
+    from sqlalchemy import create_engine
+
+    metadata = MetaData()
+    table = Table("example", metadata, Column("id", Integer, primary_key=True))
+    Index("ix_example_id", table.c.id)
+    db = tmp_path / "schema.db"
+    engine = create_engine(f"sqlite:///{db}")
+    metadata.create_all(engine)
+    engine.dispose()
+    assert script.verify_schema_matches_metadata(db, metadata) == []
+
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE unexpected (id INTEGER PRIMARY KEY)")
+    con.commit()
+    con.close()
+    assert any("ORM metadata dışında" in item for item in script.verify_schema_matches_metadata(db, metadata))
+
+
 # ------------------------------------------------------------------- terfi
 
 
@@ -293,3 +404,86 @@ def test_do_promote_refuses_missing_files_and_same_file(tmp_path):
         script.do_promote(prod, tmp_path / "missing.db", archive_dir, "x.db", "0" * 64)
     with pytest.raises(script.RefusedError, match="aynı dosya"):
         script.do_promote(prod, prod, archive_dir, "x.db", script.sha256_file(prod))
+
+def test_verify_db_detects_duplicate_timestamped_stats(tmp_path):
+    db = make_db(tmp_path / "duplicate_timestamped.db", sample_fixtures())
+    con = sqlite3.connect(db)
+    fixture_id = con.execute(
+        "SELECT id FROM fixtures"
+    ).fetchone()[0]
+
+    con.executemany(
+        """
+        INSERT INTO fixture_stats
+        (fixture_id, team_side, stat_name, stat_value,
+         provider, period, collected_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (fixture_id, "home", "shots", 5.0, "provider_a",
+             "full_time", "2026-08-14 12:00:00"),
+            (fixture_id, "home", "shots", 6.0, "provider_a",
+             "full_time", "2026-08-14 12:05:00"),
+        ],
+    )
+    con.commit()
+    con.close()
+
+    problems, info = script.verify_db(
+        db, 1, 3, None, "Europe/London"
+    )
+
+    assert info["duplicate_stats"] == 1
+    assert any("Tekrarlı fixture_stats" in p for p in problems)
+
+@pytest.mark.parametrize(
+    "prod_sha256",
+    [
+        None,
+        "a" * 63,
+        "g" * 64,
+    ],
+    ids=[
+        "missing-hash",
+        "short-hash",
+        "non-hex-hash",
+    ],
+)
+def test_promote_rejects_invalid_hash_before_import_or_db_open(
+    tmp_path, monkeypatch, prod_sha256
+):
+    csv_path = tmp_path / "input.csv"
+    csv_path.write_text(
+        "Date,Time,HomeTeam,AwayTeam,Div,B365H,B365D,B365A\n"
+        "14/08/2026,19:30,A,B,T1,2.0,3.0,4.0\n",
+        encoding="utf-8",
+    )
+
+    db_dir = tmp_path / "database"
+    db_dir.mkdir()
+    (db_dir / "football_engine.db").write_bytes(b"production")
+    (db_dir / "football_engine_rebuild.db").write_bytes(b"rebuild")
+
+    monkeypatch.setattr(script, "DB_DIR", db_dir)
+
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("Geçersiz hash durumunda bu fonksiyon çağrılmamalı.")
+
+    monkeypatch.setattr(script, "import_project", unexpected_call)
+    monkeypatch.setattr(script, "open_readonly", unexpected_call)
+
+    argv = [
+        "--promote",
+        "--no-compare",
+        "--csv",
+        str(csv_path),
+    ]
+
+    if prod_sha256 is not None:
+        argv.extend(["--prod-sha256", prod_sha256])
+
+    result = script.main(argv)
+
+    assert result == script.EXIT_REFUSED
+    assert (db_dir / "football_engine.db").read_bytes() == b"production"
+    assert (db_dir / "football_engine_rebuild.db").read_bytes() == b"rebuild"
