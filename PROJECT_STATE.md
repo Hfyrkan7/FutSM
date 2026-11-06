@@ -1,156 +1,118 @@
 # FutSM — Project State
 
-**Son güncelleme:** 2026-11-01
-**Durum:** Modül 2 (veri temeli). Faz 4 tamamlandı ve commit edildi. Faz 5 (temiz DB yeniden yükleme) tasarım aşamasında.
+**Son güncelleme:** 2026-11-04
+**Durum:** Faz 8c tamamlandı (üretim DB yeni şemada, denetim temiz). Faz 9 başlamadı.
 
-> Bu belge tek canlı durum kaynağıdır. Her bulgu "doğrulandı" veya "doğrulanmadı" olarak işaretlenmiştir. Belge kendi commit hash'ini içermez.
+> Bu belge tek canlı durum kaynağıdır. Her bulgu "doğrulandı" veya "doğrulanmadı" olarak işaretlidir. Belge kendi commit hash'ini içermez.
 
 ## 1. Proje ve ortam
 
-- Proje kökü: `D:\futSM`
-- Python 3.12.10, `.venv`; pytest 9.2.0 (son test çıktısından)
-- Üretim veritabanı: `D:\futSM\database\football_engine.db` (SQLite, eski kimlik şeması)
-- Bağımlılık aralıkları `requirements.txt` içindedir; kesin sürümler için `pip freeze` alınmalı (doğrulanmadı).
-- Yerel Git dalı: `master`. Uzak depoya push yapılmadı.
-- GPT kod üretir, Claude mimari ve inceleme yapar; commit'leri kullanıcı atar.
+- Proje kökü: `D:\futSM`, Windows PowerShell, VS Code, Python 3.12.10, `.venv`, pytest 9.2.0.
+- Üretim veritabanı: `D:\futSM\database\football_engine.db` (SQLite).
+- Çalışma düzeni: Claude mimari, inceleme ve (ChatGPT'nin kod aracı çalışmadığında) kod üretir; ChatGPT kod ve rapor üretir; **commit'leri kullanıcı atar**. Uzun kod konsola yapıştırılmaz, dosya olarak teslim edilir (yapıştırmalarda satır kaybı görüldü).
+- Konsol çıktısında Türkçe karakter bozuluyorsa: `$env:PYTHONUTF8 = "1"` ve `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()`.
 
-## 2. Git geçmişi (doğrulandı)
+## 2. Git geçmişi (doğrulandı: son `git log` çıktısından; en yeni üstte)
 
 | Commit | Açıklama |
 |---|---|
-| `6c56625` | `chore: establish FutSM baseline` |
-| `c2e29af` | `fix: reject non-finite 1X2 odds` |
-| `81478d9` | `chore: ignore local backup files` |
-| `13d43dc` | `docs: add project state report` |
-| `b3c9e52` | `test: isolate database tests from production` |
-| `cf58298` | `feat: require explicit fixture timezone` |
-| `7469a75` | `fix: enforce fixture identity and atomic CSV loading` |
+| `50cecf5` | `feat: add read-only production data audit` |
+| `c46df7e` | `feat: include statistics in rebuild flow and require explicit production hash` |
+| `57056f7` | `feat: load historical fixture statistics` |
+| `604989c` | `feat: enforce fixture stats uniqueness` |
+| `54736fb` | `feat: add fixture-level match statistics` |
+| `c70a03c` | `feat: add odds type to snapshots` |
+| `a9fd1ea` | `feat: add leak-safe similar fixtures engine` |
+| `3e15eae` | `feat: add guarded TR CSV rebuild and promotion script` |
+| `1b13058` | `chore: ignore database archive files` |
+| `f9ff9d7` | `fix: reject invalid odds and add loader regression tests` |
+| `5e6ff1b` | `docs: update project state` |
 | `028ac84` | `test: restrict pytest collection to tests directory` |
+| `7469a75` | `fix: enforce fixture identity and atomic CSV loading` |
+| `cf58298` | `feat: require explicit fixture timezone` |
+| `b3c9e52` | `test: isolate database tests from production` |
+| `13d43dc` | `docs: add project state report` |
+| `81478d9` | `chore: ignore local backup files` |
+| `c2e29af` | `fix: reject non-finite 1X2 odds` |
+| `6c56625` | `chore: establish FutSM baseline` |
 
-Son doğrulanan `git status --short` çıktısı boştu.
+- Dal: `master`. Uzak depoya push yapılmadı.
+- Son commit'ten sonraki `git status --short` ve üretim hash'i çıktıları kesilmişti: **doğrulanmadı** (beklenen: boş ve `894DB540…55BD4`).
 
-## 3. Güvenlik ve yedekler
+## 3. Üretim veritabanı ve hash zinciri
 
-- Yedek dizini: `D:\futSM_backup_20261030_002538`. Üretim DB'sinin SHA-256 değeri: `A53B8234C05CDAF0EEEA9B49CCB9FE7C02F29F39A3D803C31DE50AF0187595F0` (yedekle eşleşti; Faz 4 testlerinden sonra yeniden doğrulandı, değişmedi).
-- `.env`, `.venv`, `database/*.db`, `data/` içeriği, `*.bak_*` ve `test_backup_*/` Git dışında tutuluyor.
-- `.env` içeriği `.env.example` ile aynı (yer tutucu). Git geçmişinin tamamı gizli bilgi açısından **taranmadı**; uzak depoya push öncesi taranmalı.
-- `database/archive/` henüz `.gitignore` içinde **değil** (`database/*.db` yalnızca doğrudan alt dosyaları kapsar). Faz 5'te eklenecek.
-- `D:\futSM\test_backup_20261029\` (kökte): eski, doğrulanmamış testler. `test_integration.py` içe aktarılınca üretim DB'sine bağlanır. **Çalıştırılmaz.** `pytest.ini` bu klasörü toplamayı engeller.
-- `database\scratch_loadtest.db`: boş bir DB'ye düzeltilmiş ayarlarla (Europe/London, sezon 2026-2027) yüklenmiş deneme DB'si; eski kimlik şemasıyla üretildi. Karşılaştırma referansıdır, üretime dönüştürülmez.
+Hash zinciri doğrulandı (arşiv `.sha256` dosyaları ve `_faz8a` arşivinin gerçek özeti eşleşti):
 
-## 4. Üretim veritabanı envanteri (doğrulandı, salt-okunur sorgularla)
+| Aşama | SHA-256 (kısa) | Arşiv dosyası |
+|---|---|---|
+| Faz 5 öncesi üretim | `A53B8234…0187595F0` | `database\archive\football_engine_pre_rebuild_20261101.db` |
+| Faz 8a öncesi üretim | `DF836498…41768E3` | `database\archive\football_engine_pre_rebuild_20261103_faz8a.db` |
+| Faz 8c öncesi üretim | `46BAED70…0F2F4AA` | `database\archive\football_engine_pre_rebuild_20261103.db` |
+| **Güncel üretim** | `894DB540…0A55BD4` | (tam: `894DB5406757099B82C8F3A7DC712A8D500152C93BE8023DBD7C0582B0A55BD4`) |
 
-| Tablo | Kayıt |
+- `DF83… → 46BA…` değişikliği, 3 Kasım ~00:08'de yapılan ara Faz 8a rebuild/terfisidir (dosya zaman damgalarından ve arşiv özetinden). Üretime karşı migration çalıştırılmadı (`003` yalnızca `scratch_loadtest.db`'ye çalıştırıldı); bu konudaki önceki "ALTER çalıştırıldı" varsayımı yanlıştı.
+- Her terfi: ayrı rebuild DB → doğrulama → `--promote --prod-sha256 <güncel hash>` ile arşivleme (silme yok) → `.sha256` dosyası.
+- `database/` altında ayrıca eski yedekler (`football_engine_backup_20261028_223740.db`, `…20261029_212034.db`) ve referans `scratch_loadtest.db` bulunur; hepsi Git dışında. `scratch_loadtest.db` migration 002/003 uygulanmış referanstır, üretime dönüştürülmez.
+
+### Şema (doğrulandı: denetim ve `create_all` karşılaştırması)
+
+Tablolar: `fixtures`, `odds_snapshots` (`odds_type` sütunlu), `fixture_stats` (kısmi benzersiz indeksli), `signals`, `features`, `team_stats`, `api_cache`. `PRAGMA foreign_keys=ON`; `odds_snapshots` ve `fixture_stats` yabancı anahtarları `ON DELETE CASCADE`.
+
+### Üretim içeriği (doğrulandı: `audit_production_data.py`, çıkış kodu 0)
+
+| Kalem | Değer |
 |---|---:|
-| fixtures | 164 |
-| odds_snapshots | 492 |
-| signals, features, team_stats, api_cache | 0 |
+| `fixtures` (T1, 2026-2027) | 81 |
+| `odds_snapshots` (Bet365 ve Betway, 1X2, her biri 243) | 486 |
+| `fixture_stats` (home 567, away 567) | 1.134 |
+| `signals`, `features`, `team_stats`, `api_cache` | 0 |
+| `integrity_check` / FK sorunu / yetim istatistik | ok / 0 / 0 |
 
-### Maçlar: 164 kayıt, 81 benzersiz gerçek maç
+- `odds_type`: 486 kaydın tamamı `unknown` (TR.csv'nin kapanış olmayan sütunlarının açılış/kapanış niteliği doğrulanmadı). `captured_at` gerçek yakalama zamanı değil, maç başlangıcıdır.
+- `fixture_stats`: 7 istatistik × 2 taraf × 81 maç; `corners`, `fouls`, `red_cards`, `shots`, `shots_on_target`, `xg`, `yellow_cards`; sağlayıcı `football_data`, periyot `full_time`; 182 gerçek `0.0` değeri, 0 `NULL`.
+- Maç saatleri doğru UTC'dedir: CSV'deki `Time` İngiltere saatidir (`Europe/London`); haber kaynaklarıyla birden fazla maçta doğrulandı.
 
-| Lig etiketi | source | Maç | Yükleme zamanı |
-|---|---|---:|---|
-| `T1` | `football_data` | 81 | 2026-10-28 20:59:30 |
-| `Turkey` | `football_data` | 81 | 2026-10-28 20:57:36 |
-| `Test League` | `football_data_test` | 2 | 2026-10-28 20:33:08 |
+## 4. Kaynak veri: `data\historical_odds\TR.csv`
 
-- T1 ve Turkey **aynı 81 maçın iki kopyasıdır**: 81/81 çiftte tarih, ev sahibi, deplasman ve skor aynı; aynı 18 takım.
-- Gerçek maç aralığı: 2026-08-14 – 2026-10-26, tek lig, 9 hafta. `2025-08-01` başlangıcı Test League kayıtlarından gelir.
-- Test League: `Test Istanbul`, `Test Ankara` gibi sahte takımlar; test CSV'sinden gerçek DB'ye yüklenmiş.
-- **Sezon etiketi hatalı:** tüm kayıtlar `2025-2026`, oysa gerçek maçlar Ağustos–Ekim 2026'dadır (`2026-2027` olmalı).
-- **Mükerrerlik nedeni:** eski `_make_external_id` kimliği `source | lig | sezon | kickoff_utc | takımlar` ile üretiyordu; lig etiketi veya saat farklı olunca aynı maç farklı kimlik aldı. Tek UNIQUE kısıtı `(source, external_id)`.
-- `odds_snapshots.fixture_id` yabancı anahtarı `ON DELETE CASCADE`; `PRAGMA foreign_keys=ON` açık. Bir fixture silinirse oranları da silinir.
+- Kaynak (kullanıcı beyanı): football-data.co.uk, 2026/27 sezonu, deneme amaçlı indirildi. **Tam indirme adresi, indirme tarihi ve kullanım koşulları belgelenmedi** (`docs/DATA_SOURCES.md` taslağı hazır, doldurulacak).
+- 81 maç, 14.08.2026 – 26.10.2026, `Div = T1`, sağlayıcı maç kimliği sütunu yok.
+- Yüklenenler: Bet365 ve Betway maç öncesi (C'siz) 1X2 oranları; 14 istatistik alanı.
+- Yüklenmeyenler: kapanış oranları (`B365CH…`, `PPCH…`, `AvgCH…`), Pinnacle (`PP…`), ortalama/maksimum, Üst/Alt, Asya handikap, devre arası skoru.
+- `data/` içeriği Git dışındadır.
 
-### Saat dilimi (doğrulandı)
+## 5. Kod durumu (doğrulandı: 101 test geçti)
 
-- T1 kopyalarının `kickoff_utc` değeri Turkey'den 81/81 kayıtta tam **+3 saat** fazla.
-- İki saat de yanlıştır: T1'de CSV saati UTC sanılmış (eski varsayılan `UTC`), Turkey'de İstanbul saati sanılmış.
-- CSV'deki `Time` sütunu **İngiltere saatidir** (`Europe/London`). Haber kaynaklarıyla doğrulandı: Galatasaray–Çorum 21:30 TSİ (CSV 19:30 → 18:30 UTC); 15 Ağustos'ta Kasımpaşa–Trabzonspor ve Konyaspor–Rizespor 19:00 TSİ (CSV 17:00 → 16:00 UTC), Gençlerbirliği–Fenerbahçe ve Gaziantep–Alanyaspor 21:30 TSİ (CSV 19:30 → 18:30 UTC).
-- 25 Ekim 2026'da İngiltere kış saatine geçer; `zoneinfo` bunu otomatik yönetir.
+- **Yükleyici** (`src/data_loader.py`): `timezone_name` zorunlu; kimlik `source | ev sahibi | deplasman | CSV maç tarihi`; ±1 gün doğal anahtar çakışma kontrolü; lig/sezon uyuşmazlığında `FixtureIdentityError` (yalnızca `allow_relabel=True` ile izin); tüm CSV tek işlemde (hata = tam geri alma); geçersiz oran (`nan`, `inf`, `<= 1.0`) satırı atlanır ve sayılır; `load_historical_odds` ve `load_historical_stats`.
+- **`scripts/load_tr_csv.py`:** ayrı adla rebuild DB kurar, odds ve istatistikleri yükler, `skipped = 0` ve CSV'den bağımsız beklenen sayıları doğrular, scratch referansıyla karşılaştırır; `--promote` için `--prod-sha256` (64 hex) zorunludur, doğrulama `src` içe aktarmasından önce yapılır; otomatik geri alma yoktur.
+- **`scripts/audit_production_data.py`:** yalnızca `mode=ro`; çıkış kodları 0 başarı, 1 veri bütünlüğü, 2 şema, 3 kullanım hatası; `fixture_stats` için tekrar, yetim kayıt ve `team_side` kontrolleri; farklı `collected_at` değerleri bilgi satırıdır.
+- **`src/pattern_engine.py::find_similar_fixtures`** (`similar-fixtures-2.0`): 4 boyutlu vektör (yüzde puan), `NearestNeighbors`, `as_of` sızıntı koruması (`kickoff + 3 saat < as_of`), test verisi ve kopya maç filtresi, denetim izi alanları, DB'ye yazmaz. Üretimde `--fixture-id 81` ile doğrulandı (havuz 78, hash değişmedi).
+- **Testler:** `tests/conftest.py` geçici DB'ye yönlendirir ve üretime bağlanmayı durdurur; `pytest.ini` yalnızca `tests/` toplar; `test_backup_20261029/` çalıştırılmaz.
 
-### Oranlar
-
-- Oranlar yalnızca **T1 kopyalarına** bağlı: Bet365 81 maç (243 kayıt), Betway 81 maç (243 kayıt), Test League için Bet365 2 maç (6 kayıt). Turkey kopyalarında oran yok.
-- Her (maç, şirket, seçim) için tek kayıt vardır; oran hareketi analizi mümkün değil.
-- `captured_at` gerçek yakalama zamanı değil, maç başlangıcıdır (yükleyicinin tasarımı).
-- Oran türü (açılış, kapanış, başka) **doğrulanmadı**. Yüklenen sütunlar `B365H/D/A`, `BWH/D/A` (kapanış `…C…` sütunları değil).
-
-## 5. Kaynak veri: `data\historical_odds\TR.csv`
-
-- 81 maç (82 satır), `Div = T1`, `Date` gg/aa/yyyy, `Time` İngiltere saati. Sağlayıcı maç kimliği sütunu yok.
-- Hem maç öncesi (`B365H…`, `BWH…`, `PPH…`, `AvgH…`, `MaxH…`) hem **kapanış** (`B365CH…`, `PPCH…`, `AvgCH…`) oran sütunları var. Kapanış sütunları yüklenmiyor. C'siz sütunların kapanış olmadığı kaynağın `notes.txt` dosyasından **doğrulanmadı**.
-- xG (`HxG`, `AxG`), şut, isabetli şut, korner, kart, Üst/Alt 2.5 ve Asya handikap sütunları var; yüklenmiyor (`team_stats` boş).
-- Pinnacle bu dosyada `PP…` adıyla geçer; yükleyici `PS…` sütunlarını bekler, dolayısıyla Pinnacle yüklenmiyor. Yalnızca Bet365 ve Betway yüklenir.
-- `data/` içeriği Git dışındadır; kaynak ve indirme tarihi ayrıca not edilmelidir (doğrulanmadı).
-
-## 6. Kod durumu
-
-### `src/data_loader.py` (Faz 3 + Faz 4, commit `cf58298` ve `7469a75`)
-
-- `timezone_name` zorunlu keyword parametre; saat dilimi `get_session` açılmadan önce bir kez doğrulanır (geçersizse açık hata, satır atlama yok).
-- Kimlik: `sha256(source | ev sahibi | deplasman | CSV yerel maç tarihi)`. Lig, sezon ve saat kimlikte yok. Takım adı normalizasyonu yalnızca kimlikte (`casefold`, boşluk); DB'ye özgün ad yazılır.
-- `_resolve_fixture`: kimlikle bulunamazsa ±1 günlük pencerede aynı kaynak ve takımlarla farklı kimlikli kayıt arar; bulursa `FixtureIdentityError`. Lig/sezon uyuşmazlığı varsayılan olarak hata; yalnızca `allow_relabel=True` ile izin. Kickoff farkı güncellenir ve loglanır.
-- `FixtureIdentityError` `Exception` türevidir; satır bazlı `except (ValueError, TypeError)` tarafından yakalanmaz, tüm işlem geri alınır.
-- Oranlar `fixture_id + bookmaker + market + selection + source` ile eşleştirilir; `captured_at` güncellenir; birden fazla eşleşmede `MultipleResultsFound`. Geçersiz oran satırı, fikstüre dokunmadan önce reddedilir.
-- Yükleyici dönüşü: `{"inserted", "updated", "skipped"}`.
-
-### Testler (doğrulandı)
-
-- Güvenli paket: `python -m pytest -q` → **27 passed**.
-- `tests/conftest.py`: `DATABASE_DIR` ve `DB_NAME` geçici dizine yönlendirilir, `src` içe aktarılmadan önce; üretim DB'siyle aynıysa oturum durur; her test için tablolar sıfırlanır.
-- Kapsam: 1X2 olasılık hesapları, DB izolasyonu, saat dilimi (Londra 24 Ekim 17:00 → 16:00 UTC, 25 Ekim 17:00 → 17:00 UTC, geçersiz ad), kimlik/etiket/rollback/oran bütünlüğü.
-- `pytest.ini`: `testpaths = tests`, `norecursedirs` yedek klasörü hariç tutar.
-
-### Bilinen eksikler (kodda doğrulandı)
-
-- `_optional_float`: `nan` ve `inf` değerleri reddedilmiyor; oran `<= 1.0` sessizce atlanıyor (sayaçta görünmüyor).
-- Aynı CSV'nin iki kez yüklenmesini doğrulayan regresyon testi yok (scratch DB'de elle doğrulandı: `inserted 0 / updated 486`).
-- Doğal anahtar çakışması yalnızca ham fikstür yükleyicisi için test ediliyor.
-- Gerçek `TR.csv` başlıklı küçük örnekle "yalnızca C'siz sütunlar yüklenir" testi yok.
-- `src/pattern_engine.py::find_similar_fixtures` `as_of_date` almıyor (zaman sızıntısı riski) ve oran türü/saat bulguları nedeniyle çıktıları güvenilir sayılmamalı.
-- `main.py` yalnızca `init_db()` çağırır; tekrarlanabilir yükleme betiği yok.
-
-## 7. Scratch DB deneyi (doğrulandı)
-
-`load_historical_odds(TR.csv, source="football_data", league=None, season="2026-2027", timezone_name="Europe/London")` boş bir DB'ye:
-
-- 81 maç (`T1`, `2026-2027`), 486 oran (81 maç × Bet365/Betway × 1/X/2).
-- Galatasaray–Çorum `2026-08-14 18:30:00` UTC, skor 2-2.
-- İkinci yükleme: `inserted 0 / updated 486`, sayılar değişmedi.
-
-## 8. Faz 5 planı (onaylanan sıra, uygulanmadı)
-
-1. Yeni DB'yi **ayrı adla** kur (`DB_NAME=football_engine_rebuild.db`), üretime dokunma. `DB_NAME` betiğin en üstünde, hiçbir `src` içe aktarmasından önce ayarlanır.
-2. Yükle: kaynak `football_data`, lig `None` (CSV `Div`), sezon `2026-2027`, saat dilimi `Europe/London`.
-3. Doğrula: `skipped = 0`; salt-okunur sayım (beklenen değer CSV'den hesaplanır; mevcut CSV için 81 fixture ve 486 oran); `scratch_loadtest.db` ile (ev sahibi, deplasman, tarih) üzerinden, ayrıca `kickoff_utc`, skor, lig, sezon ve oran değerleri karşılaştırılır.
-4. Hepsi geçerse: `engine.dispose()`, eski DB'yi `database\archive\` altına **taşı** (silme yok), `.sha256` dosyası yaz, özeti doğrula, aynı ad varsa dur.
-5. Yeni DB'yi `football_engine.db` olarak yeniden adlandır.
-6. `database/archive/` `.gitignore`'a eklenir (ayrı commit). Betik dosya olarak teslim edilir (`scripts/load_tr_csv.py`); hedef DB'de fixture varsa `--allow-existing` olmadan durur.
-
-## 9. Açık kararlar
+## 6. Açık kararlar ve bilinen sınırlamalar
 
 | Konu | Durum |
 |---|---|
-| Oran `<= 1.0` ve `nan`/`inf` politikası (öneri: katı hata, satır skipped sayılır) | Karar bekliyor |
-| Kapanış oran sütunlarının yüklenmesi ve `odds_type` / `source_column` şema değişikliği | Karar bekliyor |
-| Piyasa referansı: Pinnacle veya ortalama kapanış oranı (`PPC…`, `AvgC…`) | Karar bekliyor |
-| xG ve şut sütunlarının `team_stats` içine yüklenmesi | Karar bekliyor |
-| `find_similar_fixtures` için `as_of_date` | Karar bekliyor |
-| `None` ve metin girdileri için açık hata davranışı | Karar bekliyor |
-| Çok sezonlu ve çok ligli veri kapsamının artırılması | Karar bekliyor |
+| Aynı CSV içindeki yinelenen istatistik satırı: "son satır esas" ve boş hücrenin bilinen değeri ezmesi | Karar bekliyor (Faz 9 öncesi). Öneri: çelişkili yineleme hata, boş hücre bilinen değeri ezmez |
+| `odds_type`'ın `opening`/`closing` yapılması ve kapanış oranlarının yüklenmesi | Kaynağın `notes.txt` doğrulaması bekliyor |
+| `TR.csv` kaynağı ve kullanım koşulları (otomatik indirme, yayın, ticari kullanım) | Kullanıcı dolduracak (`docs/DATA_SOURCES.md`) |
+| Benzer maç çıktılarının yorumlanması | 81 maç yetersiz; çıktılar şimdilik tesisat doğrulaması |
+| `None`/metin girdileri için açık hata davranışı | Karar bekliyor |
+| Git geçmişinin gizli bilgi taraması | Yapılmadı; uzak depoya push öncesi şart |
+| Takım adı eşleme tablosu (çok kaynaklı veri) | Faz 9'da gerekecek |
+| `scripts/audit_production_data.py` 459. satırda boşluk (kozmetik) | Düşük öncelik |
 
-## 10. Değişmez ilkeler
+## 7. Yol haritası
 
-- Her özellik yalnızca tahmin anında mevcut veriyi kullanır; kronolojik bölme, rastgele `train_test_split` yok.
-- Modeller vig'den arındırılmış piyasa olasılıklarına karşı ölçülür (Brier skoru, log loss, kalibrasyon).
-- Piyasadan şüpheli derecede iyi sonuç başarı sayılmaz; önce sızıntı, mükerrer kayıt ve etiket hataları araştırılır.
-- Üretim DB'sine yazan, silen veya şemayı değiştiren her işlem: önce yedek ve etki analizi, açık onay.
-- Mevcut 81 maç skor modeli veya anlamlı backtest için yetersizdir; model aşamasına veri genişlemeden geçilmez.
-- Rastgelelik içeren süreçlerde sabit seed.
+1. **Faz 9:** çok sezonlu T1 sonuç + oran verisi, kapsam/kalite raporu, kaynak ve koşulların belgelenmesi.
+2. **Faz 10:** `evaluation.py` (Brier, log loss, kalibrasyon), piyasa baseline, walk-forward backtest iskeleti.
+3. **Faz 11:** istatistiklerin piyasaya ek bilgi kattığını ölçen kapı; sonra skor modeli (Poisson/Dixon-Coles) ve append-only sinyal katmanı.
+4. **Faz 12:** otomasyon, Telegram/Discord bildirimi, LLM taktik yorumu, Streamlit.
 
-## 11. Sıradaki adımlar
+Değişmez ilkeler: tahmin anında mevcut veri (sızıntı yok), kronolojik bölme, piyasaya karşı ölçüm, şüpheli derecede iyi sonuç = önce sızıntı araştırması, üretim DB'sine yazma yalnızca bu belgedeki onaylı rebuild/terfi akışıyla, rastgelelikte sabit seed.
 
-1. Küçük "Faz 4b" commit'i: `nan`/`inf` ve `<= 1.0` oran politikası, çift yükleme testi, oran yükleyicisi için doğal anahtar testi, gerçek başlıklı örnek CSV testi.
-2. Faz 5: yükleme betiği, `.gitignore` güncellemesi, temiz DB'ye yükleme ve arşivleme.
-3. Bu belgeyi Faz 5 sonuçlarıyla güncelle.
-4. Çok sezonlu veri, kapanış oranları ve xG ile veri kapsamını genişlet; sonra `evaluation.py` ve piyasa referansı.
+## 8. Sıradaki adımlar
+
+1. Son commit sonrası `git status --short` ve üretim hash'ini doğrula.
+2. `docs/DATA_SOURCES.md` taslağını doldur (adres, tarih, koşullar, dosya özeti).
+3. Bu belgeyi ve `DATA_SOURCES.md`'yi `docs:` commit'iyle kaydet.
+4. Faz 9 planını çıkar.
