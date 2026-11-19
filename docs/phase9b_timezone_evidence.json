@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "purpose": "Evidence for source-local kickoff timezones. IANA name alone is not proof.",
+  "leagues": {
+    "T1": {"status": "unverified", "timezone_name": null, "evidence": []},
+    "E0": {"status": "unverified", "timezone_name": null, "evidence": []},
+    "D1": {"status": "unverified", "timezone_name": null, "evidence": []},
+    "SP1": {"status": "unverified", "timezone_name": null, "evidence": []},
+    "I1": {"status": "unverified", "timezone_name": null, "evidence": []},
+    "F1": {"status": "unverified", "timezone_name": null, "evidence": []}
+  }
+}

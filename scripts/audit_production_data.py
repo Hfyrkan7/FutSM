@@ -8,6 +8,8 @@ import sqlite3
 import sys
 import os
 import tempfile
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 from typing import Any
 
@@ -185,6 +187,168 @@ def check_fixture_stats_index(
     return True, "FixtureStats kısmi unique index doğrulandı."
 
 
+def audit_phase9b_r2_rows(conn: sqlite3.Connection, tables: set[str]) -> bool:
+    """Read-only, row-level temporal/provenance and flag checks.
+
+    Missing-schema cases are handled by check_schema; avoid querying columns
+    that do not exist in intentionally damaged audit-test databases.
+    """
+    print("\n=== FAZ 9b/R2 ZAMAN VE KALİTE DENETİMİ ===")
+    error = False
+
+    def has_columns(table: str, required: set[str]) -> bool:
+        if table not in tables:
+            return False
+        actual = {
+            row["name"] for row in conn.execute(
+                f"PRAGMA table_info({quote_identifier(table)})"
+            )
+        }
+        return required.issubset(actual)
+
+    fixture_fields = {
+        "id", "kickoff_date", "kickoff_time_known", "kickoff_time_raw",
+        "kickoff_tz_basis", "kickoff_tz_name", "kickoff_utc",
+    }
+    if has_columns("fixtures", fixture_fields):
+        bad_state = bad_local = 0
+        total = 0
+        for row in conn.execute(
+            "SELECT " + ", ".join(sorted(fixture_fields)) + " FROM fixtures"
+        ):
+            total += 1
+            basis = row["kickoff_tz_basis"]
+            raw = row["kickoff_time_raw"]
+            tz_name = row["kickoff_tz_name"]
+            utc_text = row["kickoff_utc"]
+            known = row["kickoff_time_known"]
+            valid = (
+                (known == 0 and raw is None and basis == "not_applicable"
+                 and tz_name is None and utc_text is None)
+                or (known == 1 and raw is not None and basis == "unknown"
+                    and tz_name is None and utc_text is None)
+                or (known == 1 and raw is not None and basis == "verified"
+                    and tz_name is not None and utc_text is not None)
+            )
+            if not valid:
+                bad_state += 1
+                continue
+            try:
+                local_day = date.fromisoformat(str(row["kickoff_date"]))
+                if raw is not None:
+                    # Require valid canonical HH:MM or HH:MM:SS.
+                    local_clock = datetime.strptime(
+                        raw, "%H:%M:%S" if len(raw) == 8 else "%H:%M"
+                    ).time()
+                else:
+                    local_clock = None
+                if basis == "verified":
+                    zone = ZoneInfo(tz_name)
+                    stored = datetime.fromisoformat(str(utc_text).replace("Z", "+00:00"))
+                    stored = (stored.replace(tzinfo=timezone.utc)
+                              if stored.tzinfo is None
+                              else stored.astimezone(timezone.utc))
+                    roundtrip = stored.astimezone(zone)
+                    if (roundtrip.date() != local_day
+                        or roundtrip.time().replace(tzinfo=None) != local_clock):
+                        bad_local += 1
+            except (TypeError, ValueError, ZoneInfoNotFoundError, OverflowError):
+                bad_local += 1
+        print(f"kickoff rows checked: {total}")
+        print(f"invalid kickoff states: {bad_state}")
+        print(f"verified kickoff local date/time mismatches: {bad_local}")
+        if bad_state or bad_local:
+            error = True
+    else:
+        print("Kickoff satır denetimi atlandı: gerekli tablo/kolon yok.")
+
+    odds_fields = {"captured_at_basis", "captured_at"}
+    if has_columns("odds_snapshots", odds_fields):
+        bad_odds = conn.execute("""
+            SELECT COUNT(*) FROM odds_snapshots
+            WHERE captured_at_basis IS NULL
+               OR captured_at_basis NOT IN ('recorded','kickoff_proxy','unknown')
+               OR (captured_at_basis = 'unknown' AND captured_at IS NOT NULL)
+               OR (captured_at_basis IN ('recorded','kickoff_proxy')
+                   AND captured_at IS NULL)
+        """).fetchone()[0]
+        print(f"invalid odds capture basis rows: {bad_odds}")
+        if bad_odds:
+            error = True
+    else:
+        print("Odds capture basis denetimi atlandı: gerekli kolonlar yok.")
+
+    flag_fields = {
+        "fixture_id", "provider", "team_side", "flag",
+        "details_json", "rule_version",
+    }
+    if has_columns("fixture_quality_flags", flag_fields):
+        known_flags = (
+            "home_shots_on_target_gt_shots",
+            "away_shots_on_target_gt_shots",
+            "negative_match_stat",
+        )
+        invalid_flags = conn.execute("""
+            SELECT COUNT(*) FROM fixture_quality_flags
+            WHERE team_side NOT IN ('home','away','match')
+               OR details_json IS NULL OR json_valid(details_json) = 0
+               OR flag NOT IN (?,?,?)
+        """, known_flags).fetchone()[0]
+        duplicates = conn.execute("""
+            SELECT COUNT(*) FROM (
+                SELECT fixture_id, provider, team_side, flag, rule_version
+                FROM fixture_quality_flags
+                GROUP BY fixture_id, provider, team_side, flag, rule_version
+                HAVING COUNT(*) > 1
+            )
+        """).fetchone()[0]
+        print(f"invalid/unknown quality flags: {invalid_flags}")
+        print(f"duplicate quality flag identities: {duplicates}")
+        if invalid_flags or duplicates:
+            error = True
+        if "fixtures" in tables:
+            orphan = conn.execute("""
+                SELECT COUNT(*) FROM fixture_quality_flags q
+                LEFT JOIN fixtures f ON q.fixture_id = f.id
+                WHERE f.id IS NULL
+            """).fetchone()[0]
+            print(f"orphan quality flags: {orphan}")
+            if orphan:
+                error = True
+        else:
+            print("Quality flag orphan kontrolü atlandı: fixtures tablosu eksik.")
+        if has_columns("fixture_stats", {"fixture_id", "team_side", "stat_name", "stat_value", "provider", "period"}):
+            stale = 0
+            for row in conn.execute("""
+                SELECT fixture_id, provider, team_side, flag
+                FROM fixture_quality_flags
+            """):
+                if row["flag"] in ("home_shots_on_target_gt_shots", "away_shots_on_target_gt_shots"):
+                    nums = {
+                        stat["stat_name"]: stat["stat_value"]
+                        for stat in conn.execute("""
+                            SELECT stat_name, stat_value FROM fixture_stats
+                            WHERE fixture_id=? AND provider=? AND team_side=?
+                              AND period='full_time' AND stat_name IN ('shots','shots_on_target')
+                        """, (row["fixture_id"],row["provider"],row["team_side"]))
+                    }
+                    if (nums.get("shots") is not None and nums.get("shots_on_target") is not None
+                        and nums["shots_on_target"] <= nums["shots"]):
+                        stale += 1
+                elif row["flag"] == "negative_match_stat":
+                    count = conn.execute("""
+                        SELECT COUNT(*) FROM fixture_stats
+                        WHERE fixture_id=? AND provider=? AND team_side=?
+                          AND stat_value < 0
+                    """, (row["fixture_id"],row["provider"],row["team_side"])).fetchone()[0]
+                    if not count:
+                        stale += 1
+            print(f"stale quality flags (informational): {stale}")
+    else:
+        print("Quality flag denetimi atlandı: gerekli kolonlar yok.")
+    return error
+
+
 def audit_database(
     db_path: str | Path,
     metadata: Any | None = None,
@@ -247,6 +411,9 @@ def audit_database(
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
+
+            if audit_phase9b_r2_rows(conn, tables):
+                data_error = True
 
 
             print("\n=== TABLO SATIR SAYILARI ===")

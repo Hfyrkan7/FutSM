@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import func, select
 
 from src.db_manager import Fixture, OddsSnapshot, get_session
+from tests.factories import add_fixture as add_r2_fixture, add_odds as add_r2_odds
 from src.pattern_engine import (
     _build_candidate_pool,
     _is_test_fixture,
@@ -54,40 +55,17 @@ def make_rows(odds, captured_at, start_id=1):
 
 def add_fixture(session, home, away, kickoff, goals=None, status="finished",
                 league="T1", source="football_data", odds=None):
-    fixture = Fixture(
-        source=source,
-        external_id=f"{home}|{away}|{kickoff.isoformat()}",
-        league=league,
-        season="2026-2027",
-        home_team=home,
-        away_team=away,
-        kickoff_date=kickoff.astimezone(UTC).date(),
-        kickoff_time_raw=kickoff.astimezone(UTC).strftime("%H:%M"),
-        kickoff_utc=kickoff,
-        kickoff_tz_name="UTC",
-        kickoff_time_known=True,
-        kickoff_tz_basis="verified",
-        home_goals=None if goals is None else goals[0],
-        away_goals=None if goals is None else goals[1],
-        status=status,
+    """Delegate to the R2 factory so fixture date follows its local timezone."""
+    fixture = add_r2_fixture(
+        session, home=home, away=away, kickoff_utc=kickoff,
+        timezone_name="UTC", goals=goals, status=status,
+        league=league, source=source,
     )
-    session.add(fixture)
-    session.flush()
+    fixture.external_id = f"{home}|{away}|{kickoff.isoformat()}"
     if odds is not None:
-        for selection, value in zip(("1", "X", "2"), odds):
-            session.add(
-                OddsSnapshot(
-                    fixture_id=fixture.id,
-                    bookmaker="Bet365",
-                    market="1X2",
-                    selection=selection,
-                    odds=value,
-                    captured_at=kickoff,
-                    captured_at_basis="kickoff_proxy",
-                    source=source,
-                )
-            )
-        session.flush()
+        add_r2_odds(session, fixture, basis="kickoff_proxy",
+                    captured_at=kickoff, odds=odds)
+    session.flush()
     return fixture.id
 
 

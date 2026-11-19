@@ -126,8 +126,19 @@ def _parse_kickoff(row: dict, source_tz: ZoneInfo | None) -> datetime | None:
             continue
     if parsed_time is None:  # Defensive; _parse_time_value already validates.
         raise ValueError(f"Desteklenmeyen maç saati: {raw_time!r}")
-    local_dt = datetime.combine(match_date, parsed_time).replace(tzinfo=source_tz)
-    return local_dt.astimezone(timezone.utc)
+    # Reject ambiguous/nonexistent wall-clock times rather than selecting a
+    # fold or silently inventing a UTC instant. A DST overlap needs separate
+    # independent evidence about the intended offset.
+    wall = datetime.combine(match_date, parsed_time)
+    options = [wall.replace(tzinfo=source_tz, fold=fold) for fold in (0, 1)]
+    offsets = {option.utcoffset() for option in options}
+    roundtrips = [
+        option.astimezone(timezone.utc).astimezone(source_tz).replace(tzinfo=None)
+        for option in options
+    ]
+    if len(offsets) > 1 or any(value != wall for value in roundtrips):
+        return None
+    return options[0].astimezone(timezone.utc)
 
 
 def _parse_kickoff_details(
@@ -147,6 +158,15 @@ def _parse_kickoff_details(
     if source_tz is None:
         return match_date, raw_time, True, "unknown", None, None
     kickoff_utc = _parse_kickoff(row, source_tz)
+    if kickoff_utc is None:
+        # No automatic timezone guess for ambiguous/nonexistent local time.
+        return match_date, raw_time, True, "unknown", None, None
+    local_roundtrip = kickoff_utc.astimezone(source_tz)
+    expected = datetime.combine(match_date, datetime.strptime(
+        raw_time, "%H:%M:%S" if len(raw_time) == 8 else "%H:%M"
+    ).time())
+    if local_roundtrip.replace(tzinfo=None) != expected:
+        return match_date, raw_time, True, "unknown", None, None
     return match_date, raw_time, True, "verified", timezone_name.strip(), kickoff_utc
 
 
