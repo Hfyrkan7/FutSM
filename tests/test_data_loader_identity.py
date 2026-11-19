@@ -268,6 +268,7 @@ def test_multiple_matching_odds_snapshots_raise_and_rollback(tmp_path):
                     captured_at=datetime(
                         2026, 10, 24, 16, 0, tzinfo=timezone.utc
                     ),
+                    captured_at_basis="recorded",
                     source="football_data",
                 ),
                 OddsSnapshot(
@@ -279,6 +280,7 @@ def test_multiple_matching_odds_snapshots_raise_and_rollback(tmp_path):
                     captured_at=datetime(
                         2026, 10, 24, 16, 30, tzinfo=timezone.utc
                     ),
+                    captured_at_basis="recorded",
                     source="football_data",
                 ),
             ]

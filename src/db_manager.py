@@ -2,10 +2,12 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -70,8 +72,33 @@ class Fixture(Base):
         nullable=False,
     )
 
-    kickoff_utc: Mapped[datetime] = mapped_column(
+    kickoff_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False,
+    )
+
+    kickoff_time_raw: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
+    kickoff_utc: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
+        nullable=True,
+    )
+
+    kickoff_tz_name: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    kickoff_time_known: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+    )
+
+    kickoff_tz_basis: Mapped[str] = mapped_column(
+        String(20),
         nullable=False,
     )
 
@@ -104,8 +131,34 @@ class Fixture(Base):
             "external_id",
             name="uq_fixtures_source_external_id",
         ),
+        CheckConstraint(
+            "("
+            "(kickoff_time_known = 0 "
+            "AND kickoff_time_raw IS NULL "
+            "AND kickoff_tz_basis = 'not_applicable' "
+            "AND kickoff_tz_name IS NULL "
+            "AND kickoff_utc IS NULL)"
+            " OR "
+            "(kickoff_time_known = 1 "
+            "AND kickoff_time_raw IS NOT NULL "
+            "AND kickoff_tz_basis = 'unknown' "
+            "AND kickoff_tz_name IS NULL "
+            "AND kickoff_utc IS NULL)"
+            " OR "
+            "(kickoff_time_known = 1 "
+            "AND kickoff_time_raw IS NOT NULL "
+            "AND kickoff_tz_basis = 'verified' "
+            "AND kickoff_tz_name IS NOT NULL "
+            "AND kickoff_utc IS NOT NULL)"
+            ")",
+            name="ck_fixtures_kickoff_consistency",
+        ),
         Index("ix_fixtures_kickoff", "kickoff_utc"),
-        Index("ix_fixtures_league_season", "league", "season"),
+        Index("ix_fixtures_kickoff_date_id", "kickoff_date", "id"),
+        Index(
+            "ix_fixtures_league_season_kickoff_date",
+            "league", "season", "kickoff_date",
+        ),
         Index("ix_fixtures_status", "status"),
     )
 
@@ -190,6 +243,75 @@ class FixtureStats(Base):
 
 
 
+class FixtureQualityFlag(Base):
+    """Degismez mac kalite denetimi isaretleri."""
+
+    __tablename__ = "fixture_quality_flags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    fixture_id: Mapped[int] = mapped_column(
+        ForeignKey("fixtures.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    provider: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    team_side: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+    )
+
+    flag: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    details_json: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="{}",
+        server_default=text("'{}'"),
+    )
+
+    rule_version: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "team_side IN ('home', 'away', 'match')",
+            name="ck_fixture_quality_flags_team_side",
+        ),
+        CheckConstraint(
+            "json_valid(details_json)",
+            name="ck_fixture_quality_flags_details_json",
+        ),
+        UniqueConstraint(
+            "fixture_id",
+            "provider",
+            "team_side",
+            "flag",
+            "rule_version",
+            name="uq_fixture_quality_flags_identity",
+        ),
+        Index(
+            "ix_fixture_quality_flags_fixture",
+            "fixture_id",
+        ),
+    )
+
+
 class OddsSnapshot(Base):
     """Bir maç için belirli anda alınan oranlar."""
 
@@ -203,7 +325,14 @@ class OddsSnapshot(Base):
     market: Mapped[str] = mapped_column(String(100), nullable=False)
     selection: Mapped[str] = mapped_column(String(100), nullable=False)
     odds: Mapped[float] = mapped_column(Float, nullable=False)
-    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    captured_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    captured_at_basis: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
     source: Mapped[str | None] = mapped_column(String(150))
     odds_type: Mapped[str] = mapped_column(
         String(20),
@@ -216,6 +345,16 @@ class OddsSnapshot(Base):
     )
 
     __table_args__ = (
+        CheckConstraint(
+            "captured_at_basis IN ('recorded', 'kickoff_proxy', 'unknown')",
+            name="ck_odds_snapshots_captured_at_basis",
+        ),
+        CheckConstraint(
+            "(captured_at_basis = 'unknown' AND captured_at IS NULL) OR "
+            "(captured_at_basis IN ('recorded', 'kickoff_proxy') "
+            "AND captured_at IS NOT NULL)",
+            name="ck_odds_snapshots_capture_basis_consistency",
+        ),
         Index("ix_odds_fixture_captured", "fixture_id", "captured_at"),
         Index("ix_odds_market_selection", "market", "selection"),
     )

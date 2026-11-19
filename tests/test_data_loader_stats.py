@@ -1,3 +1,4 @@
+from datetime import date, datetime, timezone
 import csv
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +48,11 @@ def create_fixture(
 
     with get_session() as session:
         fixture = Fixture(
+            kickoff_date=date(2026, 10, 24),
+            kickoff_time_raw="17:00",
+            kickoff_time_known=True,
+            kickoff_tz_basis="verified",
+            kickoff_tz_name="Europe/London",
             source="football_data",
             external_id=external_id,
             league="Test League",
@@ -153,7 +159,7 @@ def test_load_historical_stats_preserves_zero_and_blank_as_null(tmp_path):
     assert values[("away", "red_cards")] is None
 
 
-def test_load_historical_stats_rerun_updates_without_duplicates(tmp_path):
+def test_load_historical_stats_rejects_conflicting_values(tmp_path):
     create_fixture()
 
     first = write_csv(tmp_path, "first.csv", HEADERS + VALID_ROW)
@@ -164,26 +170,23 @@ def test_load_historical_stats_rerun_updates_without_duplicates(tmp_path):
         first,
         source="football_data",
     )
-    second_result = load_historical_stats(
-        second,
-        source="football_data",
-    )
+
+    with pytest.raises(ValueError, match="Çakışan istatistik değeri"):
+        load_historical_stats(
+            second,
+            source="football_data",
+        )
 
     assert first_result == {"inserted": 14, "updated": 0, "skipped": 0}
-    assert second_result == {"inserted": 0, "updated": 14, "skipped": 0}
     assert get_counts() == (1, 14)
 
     values = {
         (item.team_side, item.stat_name): item.stat_value
         for item in get_stat_rows()
     }
-    assert values[("home", "xg")] == 1.50
-    assert values[("away", "xg")] == 0.90
-
 
 def test_invalid_numeric_value_skips_entire_row(tmp_path):
     create_fixture()
-
     invalid_row = VALID_ROW.replace("1.25", "NaN")
     csv_path = write_csv(
         tmp_path,
@@ -291,13 +294,16 @@ def test_real_tr_csv_loads_81_fixtures_and_is_idempotent():
                 Fixture(
                     source="football_data",
                     external_id=external_id,
+                    kickoff_date=match_date,
+                    kickoff_time_raw=None,
+                    kickoff_time_known=False,
+                    kickoff_tz_basis="not_applicable",
+                    kickoff_tz_name=None,
                     league="Turkey",
                     season="2026-2027",
                     home_team=home_team,
                     away_team=away_team,
-                    kickoff_utc=datetime.combine(
-                        match_date, datetime.min.time(), tzinfo=timezone.utc
-                    ),
+                    kickoff_utc=None,
                     home_goals=0,
                     away_goals=0,
                     status="finished",
@@ -319,6 +325,6 @@ def test_real_tr_csv_loads_81_fixtures_and_is_idempotent():
     assert non_null_stats == 1134
 
     second_result = load_historical_stats(csv_path, source="football_data")
-    assert second_result == {"inserted": 0, "updated": 1134, "skipped": 0}
+    assert second_result == {"inserted": 0, "updated": 0, "skipped": 0}
     assert get_counts() == (81, 1134)
-
+    

@@ -1,5 +1,4 @@
-﻿from datetime import datetime, timezone
-
+﻿from datetime import date, datetime, timezone
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -9,6 +8,11 @@ from src.db_manager import Fixture, FixtureStats, SessionLocal
 
 def create_fixture(session):
     fixture = Fixture(
+        kickoff_date=date(2026, 1, 1),
+        kickoff_time_raw="00:00",
+        kickoff_time_known=True,
+        kickoff_tz_basis="verified",
+        kickoff_tz_name="UTC",
         league="Test League",
         home_team="Home FC",
         away_team="Away FC",
@@ -108,5 +112,6 @@ def test_fixture_delete_cascades_to_fixture_stats():
                 FixtureStats.fixture_id == fixture_id
             )
         )
+
 
         assert remaining == 0
