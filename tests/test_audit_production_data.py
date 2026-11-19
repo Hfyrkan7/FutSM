@@ -33,7 +33,12 @@ def insert_fixture(conn):
             season,
             home_team,
             away_team,
+            kickoff_date,
+            kickoff_time_raw,
             kickoff_utc,
+            kickoff_tz_name,
+            kickoff_time_known,
+            kickoff_tz_basis,
             status
         )
         VALUES (
@@ -42,7 +47,12 @@ def insert_fixture(conn):
             '2026',
             'Home FC',
             'Away FC',
+            '2026-01-01',
+            '15:00',
             '2026-01-01 15:00:00',
+            'UTC',
+            1,
+            'verified',
             'finished'
         )
         """
@@ -95,6 +105,7 @@ def test_foreign_key_violation_returns_one(database, capsys):
                 selection,
                 odds,
                 captured_at,
+                captured_at_basis,
                 odds_type
             )
             VALUES (
@@ -104,6 +115,7 @@ def test_foreign_key_violation_returns_one(database, capsys):
                 'home',
                 2.0,
                 '2026-01-01 12:00:00',
+                'recorded',
                 'unknown'
             )
             """
@@ -127,7 +139,7 @@ def test_missing_table_returns_two(database, capsys):
 
 def test_missing_column_returns_two(database, capsys):
     with sqlite3.connect(database) as conn:
-        conn.execute("DROP INDEX ix_fixtures_league_season")
+        conn.execute("DROP INDEX ix_fixtures_league_season_kickoff_date")
         conn.execute("ALTER TABLE fixtures DROP COLUMN season")
 
     result, output = run_audit(database, capsys)
