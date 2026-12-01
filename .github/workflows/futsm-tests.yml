@@ -1,0 +1,27 @@
+name: FutSM tests
+on:
+  push:
+    branches: [futsm-dev-20261119, master, ci/futsm-otomatik-sinama]
+  pull_request:
+    branches: [futsm-dev-20261119, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pytest:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q --junitxml=test-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pytest-results
+          path: test-results.xml
+          if-no-files-found: ignore
