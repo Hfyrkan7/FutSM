@@ -28,7 +28,7 @@ def season(path):
     dates = [datetime.strptime(r['Date'], '%d/%m/%Y').date() for r in rows]
     fields = 'FTHG FTAG HS AS HST AST HC AC HY AY HR AR'.split()
     return dict(mac=len(rows), son_tarih=max(dates).isoformat(),
-                dolu_satir={k: sum(bool(r.get(k)) for r in rows) for k in fields},
+                dolu_satir={k: sum(bool((r.get(k) or '').strip()) for r in rows) for k in fields},
                 sha256=hashlib.sha256(raw).hexdigest())
 
 
@@ -40,11 +40,14 @@ def events(path):
     counts = {}
     ids = set()
     for r in records:
-        if not r['id'] or r['id'] in ids:
+        if not isinstance(r['id'], str) or not r['id'].strip() or r['id'] in ids:
             raise ValueError('Eksik veya yinelenen olay kimligi')
         ids.add(r['id'])
         team = r['team']['name']
-        counts.setdefault(team, Counter())[r['type']['name']] += 1
+        kind = r['type']['name']
+        if not all(isinstance(v, str) and v.strip() for v in (team, kind)):
+            raise ValueError('Bos takim veya olay turu')
+        counts.setdefault(team, Counter())[kind] += 1
     return dict(dosya=path.name, olay=len(ids), takim_olaylari=counts,
                 sha256=hashlib.sha256(raw).hexdigest())
 
@@ -92,3 +95,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+
