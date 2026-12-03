@@ -25,3 +25,7 @@ Elo sezon başında sıfırlanır. Başlangıç 1500, saha avantajı 60, güncel
 - Korner veya serbest vuruş dizisindeki şut sayısı, o dizide topa sahip takımın şutlarını içerir. xG toplamının yanında xG değeri bulunan şut sayısı raporlanır. Seri penaltılar hareket profillerinden çıkarılır.
 - Hareket değeri deneyi 48 grup maçıyla 12×8 xT tablosunu ve sonraki on harekette gol atma/yeme sınıflandırıcılarını öğrenir. VAEP için son üç hareketin türü, sonucu, konumu ve takımı ile standartlaştırılmış lojistik regresyon kullanılır. 16 eleme maçı bu aşamadan sonra değerlendirilir. Ölçüt, grup sıklığına göre eylem düzeyinde Brier farkıdır.
 - Maç öncesi deneyde yalnızca daha önceki günlerin ilk iki periyodu kullanılır. Her taraf için kendi attığı ve rakibin yediği toplam gol (veya şut xG) birleştirilir. Paya ve paydaya bir eklenir. Saha avantajı uygulanmaz. Hedef 90 dakika sonucudur. Uzatma, seri penaltılar ve hedef maçın olayları girdilere dahil edilmez. Geçmiş gün sonuçlarının bilindiği varsayılır.
+
+## Alan envanteri
+
+`python -m scripts.league_field_inventory football_data_raw_bundle.zip` altı ligde desteklenen alanları CSV olarak üretir. Her satırda kaynak, sezon, lig, birim, sütunun varlığı, maç sayısı, dolu hücre sayısı ve kaynak CSV özeti bulunur. Sayım metin doluluğudur. Sıfır değeri doludur, boş hücre eksiktir.

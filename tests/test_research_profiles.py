@@ -45,3 +45,21 @@ def test_elo_uses_published_prior_results_only():
     assert sum(known) == pytest.approx(1)
     assert known[0] > probabilities(1500, 1500)[0]
     assert predict([past, replace(target, hg=9)], target) == known
+
+
+def test_inventory_distinguishes_missing_column_blank_and_zero(tmp_path, monkeypatch):
+    from io import BytesIO
+    from zipfile import ZipFile
+    from scripts import league_field_inventory as module
+
+    inner = BytesIO()
+    with ZipFile(inner, 'w') as z:
+        z.writestr('T1.csv', 'Date,HomeTeam,AwayTeam,HS,HST\n01/01/2020,A,B,0,\n')
+    bundle = tmp_path / 'raw.zip'
+    with ZipFile(bundle, 'w') as z:
+        z.writestr('1920.zip', inner.getvalue())
+    monkeypatch.setattr(module, 'LEAGUES', ('T1',))
+    fields = {r['field']: r for r in module.inventory(bundle)}
+    assert fields['HS']['populated'] == 1
+    assert fields['HST']['column_present'] == 1 and fields['HST']['populated'] == 0
+    assert fields['HxG']['column_present'] == fields['HxG']['populated'] == 0
