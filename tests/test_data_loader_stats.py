@@ -267,12 +267,7 @@ def test_stats_loader_does_not_modify_fixture_fields(tmp_path):
         )
 
 def test_real_tr_csv_loads_81_fixtures_and_is_idempotent():
-    csv_path = (
-        Path(__file__).resolve().parents[1]
-        / "data"
-        / "historical_odds"
-        / "TR.csv"
-    )
+    csv_path = Path(__file__).resolve().parent / "fixtures" / "TR.csv"
     assert csv_path.is_file(), f"TR.csv bulunamadi: {csv_path}"
 
     with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
