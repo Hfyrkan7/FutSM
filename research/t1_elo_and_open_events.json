@@ -1,0 +1,215 @@
+{
+  "base_commit": "9c4d46917fab61f7cc323f8eb23788e0f2e3a880",
+  "elo": {
+    "2022": {
+      "input_sha256": "bffcee8e89e936d734b1b965f74c5d5d3a17806ee78ee64aef84d9328a74a648",
+      "parameters": {
+        "initial_rating": 1500,
+        "home_advantage": 60,
+        "k": 20,
+        "draw_weight": 0.7
+      },
+      "metrics": {
+        "elo": {
+          "matches": 263,
+          "log_loss": 1.0210099278740492,
+          "brier": 0.6117492177973298
+        },
+        "form": {
+          "matches": 263,
+          "log_loss": 1.0649827968977663,
+          "brier": 0.6425595769308623
+        },
+        "venue": {
+          "matches": 263,
+          "log_loss": 1.012880493552225,
+          "brier": 0.6040049029732905
+        },
+        "opponent": {
+          "matches": 263,
+          "log_loss": 1.0155703076857558,
+          "brier": 0.6060570009087114
+        }
+      }
+    },
+    "2025": {
+      "input_sha256": "ac511ef43c8a599b41867f8446a269becd484083414959a1698d508034c88e59",
+      "parameters": {
+        "initial_rating": 1500,
+        "home_advantage": 60,
+        "k": 20,
+        "draw_weight": 0.7
+      },
+      "metrics": {
+        "elo": {
+          "matches": 258,
+          "log_loss": 1.0396618172999734,
+          "brier": 0.6253455799885598
+        },
+        "form": {
+          "matches": 258,
+          "log_loss": 1.0568398647488195,
+          "brier": 0.6356048532672579
+        },
+        "venue": {
+          "matches": 258,
+          "log_loss": 1.0510060749457442,
+          "brier": 0.6315101231674798
+        },
+        "opponent": {
+          "matches": 258,
+          "log_loss": 1.055650798486051,
+          "brier": 0.6344603009559332
+        }
+      }
+    },
+    "2026": {
+      "input_sha256": "3743db83db6e4a0e9cb24c7e2be6d5d0a38344b4d8602f1609140e5e39a2496d",
+      "parameters": {
+        "initial_rating": 1500,
+        "home_advantage": 60,
+        "k": 20,
+        "draw_weight": 0.7
+      },
+      "metrics": {
+        "elo": {
+          "matches": 45,
+          "log_loss": 0.9907936073709694,
+          "brier": 0.5920041635579952
+        },
+        "form": {
+          "matches": 45,
+          "log_loss": 0.8864369318867793,
+          "brier": 0.5198544045240063
+        },
+        "venue": {
+          "matches": 45,
+          "log_loss": 0.9075340164569325,
+          "brier": 0.5370300841718744
+        },
+        "opponent": {
+          "matches": 45,
+          "log_loss": 0.9080086642003357,
+          "brier": 0.5360882914874953
+        }
+      }
+    }
+  },
+  "statsbomb": {
+    "source": "StatsBomb Open Data",
+    "source_commit": "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
+    "competition_id": 43,
+    "season_id": 106,
+    "matches_sha256": "b9d7516dc9919a825f04c204ca85487958c8a2431e84140a48e944934661efc7",
+    "match_count": 64,
+    "team_matches": 128,
+    "events": 234637,
+    "totals": {
+      "possessions": 11158,
+      "completed_pass_entries": 4234,
+      "carry_entries": 1957,
+      "shots": 1453,
+      "shots_with_xg": 1453,
+      "xg_sum_observed": 155.8985419302,
+      "corner_or_free_kick_possession_shots": 506,
+      "open_play_gains": 4036,
+      "gains_with_shot_within_10s": 102,
+      "observed_regain_intervals": 1337
+    },
+    "event_file_sha256": {
+      "3857276": "8320cf567b912bac1ff9f5a49deb1263ba5aa2610cf6f3dcf6db60f065bf1e99",
+      "3857271": "3195e45476b96c3257e15043ac4fe17bbb640c548a4edb74d2c3b3eb8b3519e3",
+      "3857296": "e86579ac60aa4fec884716d3cc438610cc1a61c8453cd339c9223098be665a7c",
+      "3857274": "40f8b9d5fe6e8e2cb9ea823a99485d142a67eba46b228d237774a687ab3a9d66",
+      "3857255": "dec08979312350b0c3910b5ed15c7e4f7c10f438b733be0231d47a487b74e7a0",
+      "3857272": "9d560f65771f71885fb97643240f0c858d7ddd66410d7fbc6e2783533eb6919b",
+      "3857278": "63962cc1cc2b6b0c7e9e12e3e9e9ee855ce7036b8f0aa123e3bdd297a99ec095",
+      "3857277": "0bb3e4c8ad11587af05ca6734d50e6f7ea883db9ff73d79540c434bc50715a0f",
+      "3857273": "7bee8a23bbf5bf6db47d7668289e80cf8eb4f49cab46b449073f5839b15f450b",
+      "3857275": "8531cc2ce4bfab163e2660f8e5dea4f88d97794423ef3d894f789602b1fab610",
+      "3857261": "ec4f9d3ebb2fe5dd32664a60fec79c4e5b4536748315f35fca050fd7f8bb23c2",
+      "3857290": "eb446ea4a6227a31b589a2c9e4b3c557a15a763723326611e1c03ec90640e97c",
+      "3857298": "1d83208ea85fbadbacf2a8886a62a14bb5202bd57b494606b0ccdbe10709ab51",
+      "3857285": "b97e53a23b76d1fd7b4895cf68820539e24300e7e0032e4cfe429fca7a95b0fa",
+      "3857282": "2a6d3d04b6257bfc35a2e0c5a35f05a8997a089191ce27d0c2a5f02108f3b9db",
+      "3857297": "ba51d6820d4b5e19e3dc858d4e111b9214696c5d5ccd78eae6eb97306d26a49d",
+      "3857294": "a5f13d9cb976c9e695ccd4ef449ff63ae1c5a1f7da2ecfb00603f23d6dc65a56",
+      "3857266": "f375137a64c13b2c22e456fae9394bc810ca2bb98a439d94da18fea1365a98a8",
+      "3857284": "669bc6550cbe4dfb70305b04b2b8eacb0de676e576c69e4be209826bb425f0c6",
+      "3857254": "05b8584eea49fb178102bc067ccb5dad82c1c1988ec971a875a9229e27badb5a",
+      "3857265": "ed76f94790148cc865622a26fd3d29df3d5253bd04bf053c0207dc0d15e6c0a6",
+      "3857301": "6a211a48871d386e146b6cd416d47d1e94244c5798feedce121e6d169286f0a3",
+      "3857268": "1e9c9f2cf8b229388e826a32bb04224ab9aadb91e5aa4614ecf66cc07c6caa48",
+      "3857269": "20c7d2dd0ca6ff6dbfb5ccebfd8dfb4483783de6afded86060aa0043943e258e",
+      "3869321": "dd0472e758207eea4dc1726c778f506e91c1f630b3020b101cf111267c2621ed",
+      "3857292": "1836a8dbdd33472eb3f1e57a898abfd9a944870e45dce8a83984445281ac2fb0",
+      "3857295": "a59119793b57b85db364f1c9148f2c8ba1243555c7a25972e947b4d0aa36bb37",
+      "3869685": "a0b0036d50c10a4c8879d1ee9f24a7502ec2cfb264a61951c8d500dfc897ec35",
+      "3869684": "2206de792571a821d762a34c63d189db62f7a9bdacab80ef497545f4191fdd28",
+      "3857256": "e1c5c6d486cac99e336669951946b5d31983b28285089470943f42d16ced7337",
+      "3869151": "0157c399b6ff7ec46b265024b5a98ee878d73a8a1a0d5966de3a3d1cfb56a414",
+      "3857257": "a9cc7eef2a5f15d49f2fe5bc2b0040732862c500b1363b3c0f6694cf41498cbf",
+      "3857258": "0b47aafb78f7a131cf536753291ec3be96a54509407ec7e400c143730ae4db74",
+      "3857288": "850f40e36dfadd46ae4660e15558308b5855406821c32d477648272e3fd6be11",
+      "3857267": "7c05c6fa755649d4d882f98817944d6f90613ca424af061d0cfbc080585ac95d",
+      "3857287": "5cf5213afda5d31a431fb1dc26d8f5403aea0d7f9dec82a04fe4787ef0152f2c",
+      "3869486": "455127b456021593874476ee8b5dad01b0166b8da814c095300b6ed608a08993",
+      "3857260": "7d619884b464cb63bb5ae13085cc3e6f2390cb2c6ef42107e2f85abb751579e7",
+      "3857264": "b5e2357a818badd8b294b854b2b327ea7a07cdf7a627973f20a81ebf98e494ce",
+      "3857289": "8c0d993f9e80602812ec0e73959a4a88a617d14414a2decd3ecfbfebdfab2e08",
+      "3869254": "8317fefc7c2c0e4e072064b844077849856860ef81ef29c97916fd1c19ba7d44",
+      "3869118": "b9a98ce90b475f5308bca34d6dde87f332091e61fe78d45badbf3fed53dffc9f",
+      "3869519": "4ee7a0a1484045f49d42e74b7ca1881446ca7245087c6b6d47e536d47d58da6d",
+      "3869354": "50c32503dc49d25430e9cbf254160bce7e1c7ee0975be826dbf4da413f4c280e",
+      "3869552": "a8d0c4c65503004d6e12403815b21f65c101b394b7b42bd6c84fc26357d3868e",
+      "3869420": "0936838f0a1a27df11352a4b96c6265b3ef89b164ff96817e46ae6619f0ab164",
+      "3869220": "ca1d27f3a1b2454bf9d0b0b5e44aedecf01f39dde8ee1f3b6198acad3f24f966",
+      "3869219": "717f0a1e9923bc43528546c29267c5195e071fdc3f6d63563c0d58e58fb3ec40",
+      "3869253": "c6081e65da563f21c7f902bcf2f70d4fe26f4ac7d34a867388c1d5e6f21091d5",
+      "3869152": "750ec4a0672adb8c85e89c7bc9e150b911d21a4d2172652273094c8aa7d4c095",
+      "3869117": "1b0e02160e25013b840c716b304ba1bc7b9254cb044e2ca216d582f0ede3eaf0",
+      "3857270": "29d7a2c5f589c6fe7ffbc97ca0738d0959e900d1f0f3f488d3ff7f91f94c30fb",
+      "3857263": "16617ba95154db870ba833156348acfafa037730391ec0f8fe3f2635eba135ad",
+      "3857259": "54006e5292f8a12a121d39c68a796d8fbe94c0f93304558a40bb80d81972f264",
+      "3857283": "9dd25252fdcfa200588ad3b8d66b618fa6a01633d34b0327776a006ffd6ba5a3",
+      "3857286": "27c12e2f24a7679d7bf60690c0832e61e04e56bdf1d62323c33b93829c673ea9",
+      "3857300": "76fa92d3cc2d235a47eed0a7a722332a7c3ec5d3386a8785102eeec69db80ee8",
+      "3857299": "b5e3534f6838cba64bcc46dfbef5bc14b768f35ad5aea2038e2990fe19c989c0",
+      "3857293": "a995a7ced8343eb536cbfd8cd16a42f8613312672b3485baed1d573fc2c341f7",
+      "3857291": "85918fc69760bc1b208f5cfb49ef4f44337673558b5d1e00909844e91810a570",
+      "3857281": "f99ed7e0cb4f7a9c28b05ecae768bd10812f52987060f0edb324fb77ac610375",
+      "3857280": "78ea79b4145e6d694180fe8eef748531ea96b0d75d18c1f9ccebd0228c7bf017",
+      "3857279": "6e35ec73c164565b99684ab534efed808f23f6cb2c75842c8f2b413501ec96fb",
+      "3857262": "f67026e3be8362a24da7df778ca96cdfc631bef071b07b4edb6cef1cb1eafacf"
+    },
+    "action_values": {
+      "group_games": 48,
+      "knockout_games": 16,
+      "train_actions": 101266,
+      "knockout_actions": 37639,
+      "xt_valued_moves": 29718,
+      "brier": {
+        "scores": 0.009899958851286044,
+        "concedes": 0.002138468887736966
+      },
+      "group_frequency_brier": {
+        "scores": 0.011244330561705793,
+        "concedes": 0.002173955298227271
+      }
+    },
+    "prematch": {
+      "goals": {
+        "matches": 16,
+        "log_loss": 1.051387738074764,
+        "brier": 0.6326427987562211,
+        "under25_brier": 0.30164100205108213
+      },
+      "xg": {
+        "matches": 16,
+        "log_loss": 0.9838111463354784,
+        "brier": 0.5923384090922623,
+        "under25_brier": 0.31416047593112945
+      }
+    }
+  }
+}
