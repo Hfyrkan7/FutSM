@@ -1,10 +1,14 @@
 import csv
 import io
+import hashlib
+import json
+import sqlite3
+import sys
 from datetime import datetime, timezone
 
 import pytest
 
-from scripts.t1_shadow_shots import build
+from scripts.t1_shadow_shots import build, main, verified_baseline
 
 
 def case():
@@ -38,3 +42,56 @@ def test_shadow_rejects_late_and_conflicting_score():
         build(p, raw, datetime.fromisoformat(p['fixture']['scheduled']))
     with pytest.raises(ValueError, match='Conflicting score'):
         build(p, raw.replace(b',2,1,10', b',3,1,10'), now)
+
+
+
+def make_journal(path, pilot):
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE events(seq INTEGER PRIMARY KEY, fixture, kind, ts, payload, evidence, prev, hash)")
+    prev = '0' * 64
+    for op, body in [('oran', b'quote'), ('analiz', json.dumps(pilot).encode())]:
+        fields = [prev, 'TFF-1', op, pilot['generated_at'], '{}', hashlib.sha256(body).hexdigest()]
+        digest = hashlib.sha256(json.dumps(fields, separators=(',', ':')).encode()).hexdigest()
+        con.execute("INSERT INTO events VALUES(NULL,?,?,?,?,?,?,?)",
+                    ('TFF-1', op, fields[3], '{}', body, prev, digest))
+        prev = digest
+    con.commit()
+    return con
+
+
+def test_shadow_rejects_modified_earlier_event(tmp_path):
+    p, _, _ = case()
+    con = make_journal(tmp_path / 'journal', p)
+    try:
+        assert verified_baseline(con, 'TFF-1')[0] == p
+        con.execute("UPDATE events SET evidence=? WHERE kind='oran'", (b'changed',))
+        with pytest.raises(ValueError, match='chain'):
+            verified_baseline(con, 'TFF-1')
+    finally:
+        con.close()
+
+
+def test_cli_preserves_evidence_bytes_and_first_record(tmp_path, monkeypatch):
+    p, raw, now = case()
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr('scripts.t1_shadow_shots.datetime', FixedClock)
+    db, season, dest = tmp_path/'db', tmp_path/'T1.csv', tmp_path/'out'
+    make_journal(db, p).close()
+    raw = b'\xef\xbb\xbf' + raw
+    season.write_bytes(raw)
+    monkeypatch.setattr(sys, 'argv', ['shadow', str(db), str(season), str(dest),
+                                     '--fixture', 'TFF-1', '--source', 'test'])
+    main()
+    file = dest / 'TFF-1_shadow_shots.json'
+    original = file.read_bytes()
+    record = json.loads(original)
+    assert record['csv_evidence'].encode() == raw
+    assert hashlib.sha256(raw).hexdigest() == record['csv_sha256']
+    with pytest.raises(FileExistsError):
+        main()
+    assert file.read_bytes() == original
