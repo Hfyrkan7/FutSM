@@ -72,6 +72,23 @@ def build(pilot, raw, now):
                 probabilities=[x/sum(p) for x in p])
 
 
+def verified_baseline(con, fixture):
+    previous = '0' * 64
+    baseline = None
+    for key, kind, ts, payload, body, prev, digest in con.execute(
+            "SELECT fixture,kind,ts,payload,evidence,prev,hash FROM events ORDER BY seq"):
+        fields = [prev, key, kind, ts, payload, hashlib.sha256(body).hexdigest()]
+        canonical = json.dumps(fields, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        if prev != previous or hashlib.sha256(canonical.encode()).hexdigest() != digest:
+            raise ValueError('Broken pilot event chain')
+        previous = digest
+        if key == fixture and kind == 'analiz':
+            baseline = json.loads(body), digest
+    if baseline is None:
+        raise ValueError('Missing baseline record')
+    return baseline
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('journal', 'season_csv', 'output_dir'):
@@ -80,31 +97,28 @@ def main():
     parser.add_argument('--source', required=True)
     args = parser.parse_args()
     with closing(sqlite3.connect(args.journal.resolve().as_uri()+'?mode=ro', uri=True)) as con:
-        row = con.execute("SELECT evidence, hash FROM events WHERE fixture=? AND kind='analiz'",
-                          (args.fixture,)).fetchone()
-    if row is None:
-        raise ValueError('Missing baseline record')
-    pilot = json.loads(row[0])
+        pilot, digest = verified_baseline(con, args.fixture)
     if pilot['fixture']['id'] != args.fixture or not args.fixture.startswith('TFF-') or not args.fixture[4:].isdigit():
         raise ValueError('Invalid fixture identity')
     raw = args.season_csv.read_bytes()
     report = build(pilot, raw, datetime.now(timezone.utc))
-    report.update(baseline_event_hash=row[1], source=args.source)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    report.update(baseline_event_hash=digest, source=args.source)
     if report['status'] != 'no_signal':
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return
     args.output_dir.mkdir(exist_ok=True, parents=True)
     dest = args.output_dir / (args.fixture + '_shadow_shots.json')
     with tempfile.NamedTemporaryFile(dir=args.output_dir, delete=False) as tmp:
         path = Path(tmp.name)
     try:
-        report['csv_evidence'] = raw.decode('utf-8-sig')
+        report['csv_evidence'] = raw.decode('utf-8')
         path.write_text(json.dumps(report, ensure_ascii=False), encoding='utf-8')
         if datetime.now(timezone.utc) >= datetime.fromisoformat(pilot['fixture']['scheduled']):
             raise ValueError('Kickoff cutoff reached')
         os.link(path, dest)
     finally:
         path.unlink()
+    print(f'SHADOW_RECORDED {dest}')
 
 
 if __name__ == '__main__':
