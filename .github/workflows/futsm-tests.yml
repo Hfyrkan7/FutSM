@@ -3,7 +3,7 @@ on:
   push:
     branches: [futsm-dev-20261119, master, ci/futsm-otomatik-sinama]
   pull_request:
-    branches: [futsm-dev-20261119, master]
+    branches: [futsm-dev-20261119, master, ci/futsm-otomatik-sinama]
   workflow_dispatch:
 permissions:
   contents: read
