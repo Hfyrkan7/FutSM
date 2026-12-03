@@ -1,0 +1,269 @@
+{
+  "seasons": [
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 45,
+        "missing_history_stats_or_market": 3
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.0341937213888905,
+          "brier": 0.6187559224091033
+        },
+        "form_plus_shots": {
+          "log_loss": 1.0301256506823124,
+          "brier": 0.6178081002769253
+        },
+        "form_plus_on_target": {
+          "log_loss": 1.0268006600385504,
+          "brier": 0.6152044725731138
+        },
+        "form_plus_both": {
+          "log_loss": 1.027917092663857,
+          "brier": 0.6160817643623646
+        },
+        "archive_market_proxy": {
+          "log_loss": 0.9325114598305252,
+          "brier": 0.5495095101283528
+        }
+      },
+      "season": "1718",
+      "csv_sha256": "46bd389c3d1f7359e5cf614c409f5aa716cb095ce708f7631f6720cbae1d27a8",
+      "matches": 306,
+      "protected": 0,
+      "n": 258,
+      "cohort_sha256": "0d07e5840473d3e54660355c09106239a594cfd6b938f56bd9722ac96995af1b"
+    },
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 45
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.0986959578842301,
+          "brier": 0.6661859979263526
+        },
+        "form_plus_shots": {
+          "log_loss": 1.082144636012798,
+          "brier": 0.6549253455071922
+        },
+        "form_plus_on_target": {
+          "log_loss": 1.0832594636601125,
+          "brier": 0.6555212921370098
+        },
+        "form_plus_both": {
+          "log_loss": 1.0819557569887996,
+          "brier": 0.6547170762913399
+        },
+        "archive_market_proxy": {
+          "log_loss": 1.0221741684878283,
+          "brier": 0.6139463210997285
+        }
+      },
+      "season": "1819",
+      "csv_sha256": "515ad5a5602dcc63ddb9062d49d30e1af6974f566676d360741f38e79f912ec2",
+      "matches": 306,
+      "protected": 0,
+      "n": 261,
+      "cohort_sha256": "cb0c63715233ff24fa440a3bd69e04cfa9e9256d179e3a9573d866cc593d98d9"
+    },
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 45
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.030642231849497,
+          "brier": 0.6182690952134777
+        },
+        "form_plus_shots": {
+          "log_loss": 1.0334134386560583,
+          "brier": 0.6197620261227279
+        },
+        "form_plus_on_target": {
+          "log_loss": 1.0313600558504417,
+          "brier": 0.6188479834211436
+        },
+        "form_plus_both": {
+          "log_loss": 1.0317469049714756,
+          "brier": 0.6188230270412504
+        },
+        "archive_market_proxy": {
+          "log_loss": 1.0150489614669378,
+          "brier": 0.605038675183317
+        }
+      },
+      "season": "1920",
+      "csv_sha256": "2ae46dbc0c80a9a10c2ea6737c7bcbcf5849c394ba3912615c39466e5db7bf7a",
+      "matches": 306,
+      "protected": 0,
+      "n": 261,
+      "cohort_sha256": "1f4a31a03ea3d4d71318ccf6d2a7f27e2244989c31c61993398fd8e8100d8ee0"
+    },
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 56,
+        "missing_history_stats_or_market": 4
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.0707056312177539,
+          "brier": 0.6452227361816791
+        },
+        "form_plus_shots": {
+          "log_loss": 1.061689237160878,
+          "brier": 0.640375361916744
+        },
+        "form_plus_on_target": {
+          "log_loss": 1.0598143774355964,
+          "brier": 0.6385524802495465
+        },
+        "form_plus_both": {
+          "log_loss": 1.0601070555408647,
+          "brier": 0.6390142087730781
+        },
+        "archive_market_proxy": {
+          "log_loss": 1.0195683113643181,
+          "brier": 0.6090048684625428
+        }
+      },
+      "season": "2021",
+      "csv_sha256": "f50a1ca815964b11f818a3ca35035f57969e5b3b04e267ad508e8b9282920cfd",
+      "matches": 420,
+      "protected": 0,
+      "n": 360,
+      "cohort_sha256": "b232570c198f42ac75c0a94235934e803a015e9aca340ddbc5fdc48f8586f8d5"
+    },
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 50
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.0466192402204764,
+          "brier": 0.6301354592599155
+        },
+        "form_plus_shots": {
+          "log_loss": 1.033723363929081,
+          "brier": 0.6208119677381058
+        },
+        "form_plus_on_target": {
+          "log_loss": 1.032367137454761,
+          "brier": 0.6201113612602821
+        },
+        "form_plus_both": {
+          "log_loss": 1.0324253473943537,
+          "brier": 0.6200112714421754
+        },
+        "archive_market_proxy": {
+          "log_loss": 1.0020622342585865,
+          "brier": 0.5995244035468061
+        }
+      },
+      "season": "2122",
+      "csv_sha256": "d945315d283f2c3b48e8ff67d9ac460ccc2c817ad719e0448000db995b5ab9ce",
+      "matches": 380,
+      "protected": 0,
+      "n": 330,
+      "cohort_sha256": "cc044722058c8acb60066828a3fb22523f0abb5dccd7ed9a101cf22dc8bbcccd"
+    },
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 50,
+        "missing_history_stats_or_market": 4
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.0640629579097698,
+          "brier": 0.6417682119016275
+        },
+        "form_plus_shots": {
+          "log_loss": 1.0435007208380693,
+          "brier": 0.6272085323495368
+        },
+        "form_plus_on_target": {
+          "log_loss": 1.0473414582077682,
+          "brier": 0.6303432801683441
+        },
+        "form_plus_both": {
+          "log_loss": 1.044874473599491,
+          "brier": 0.6283644332723949
+        },
+        "archive_market_proxy": {
+          "log_loss": 0.9791030842355355,
+          "brier": 0.581651193430463
+        }
+      },
+      "season": "2223",
+      "csv_sha256": "129aacfe9576679cd287a63c401823b7df4ecd8bddb7eeb1ed0fcd22c867e0e3",
+      "matches": 313,
+      "protected": 29,
+      "n": 259,
+      "cohort_sha256": "131fa023ffe8aebad87cd9886894e675e3e58443a07ff8c1c3df0b9f12f25baa"
+    },
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 53,
+        "missing_history_stats_or_market": 11
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.0394743065941376,
+          "brier": 0.624632826743213
+        },
+        "form_plus_shots": {
+          "log_loss": 1.0263001710385569,
+          "brier": 0.6151594137352755
+        },
+        "form_plus_on_target": {
+          "log_loss": 1.0344572861772678,
+          "brier": 0.6208903172708801
+        },
+        "form_plus_both": {
+          "log_loss": 1.02974444129933,
+          "brier": 0.6176008999596765
+        },
+        "archive_market_proxy": {
+          "log_loss": 0.9405910839317044,
+          "brier": 0.5560597092591311
+        }
+      },
+      "season": "2324",
+      "csv_sha256": "17097f7d31bad40f830dc6f0f85090e9f76876e6812ec14997bc80423a05924b",
+      "matches": 380,
+      "protected": 0,
+      "n": 316,
+      "cohort_sha256": "28383e79c8820ad2dd5d42657cb39d267634024d557af728b051d86e7ebf583c"
+    }
+  ],
+  "matched": 2045,
+  "weighted": {
+    "form": {
+      "log_loss": 1.0550043086221823,
+      "brier": 0.6350653467020038
+    },
+    "form_plus_shots": {
+      "log_loss": 1.044424181703846,
+      "brier": 0.6280334269581104
+    },
+    "form_plus_on_target": {
+      "log_loss": 1.0450829028004476,
+      "brier": 0.6285129715263914
+    },
+    "form_plus_both": {
+      "log_loss": 1.0441269640227928,
+      "brier": 0.6278240437722886
+    },
+    "archive_market_proxy": {
+      "log_loss": 0.9881871903620438,
+      "brier": 0.5884478585253431
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "mode": "rolling_calendar_diagnostic",
+  "seasons": [
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 48,
+        "missing_history_stats_or_market": 10
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.0388164195817167,
+          "brier": 0.6254890618686472
+        },
+        "form_plus_both": {
+          "log_loss": 1.0233075170917127,
+          "brier": 0.614255217890506
+        },
+        "archive_market_proxy": {
+          "log_loss": 0.9265630052872516,
+          "brier": 0.5430497897630264
+        }
+      },
+      "season": "2425",
+      "csv_sha256": "fd91680cc815f356c94fdd733078431ca771707305994ec49c5f1270cf9c9f5c",
+      "matches": 342,
+      "protected": 0,
+      "n": 284,
+      "cohort_sha256": "2d091caccf7d9767e27f31ee08dbcfdb503aed75e11243af8f2979328c5fb8b9"
+    },
+    {
+      "mode": "calendar_assumption_only",
+      "excluded": {
+        "short_history": 48
+      },
+      "metrics": {
+        "form": {
+          "log_loss": 1.0568398647488195,
+          "brier": 0.6356048532672579
+        },
+        "form_plus_both": {
+          "log_loss": 1.0456588638122644,
+          "brier": 0.6281852512396839
+        },
+        "archive_market_proxy": {
+          "log_loss": 0.9736989736457479,
+          "brier": 0.5822233632175738
+        }
+      },
+      "season": "2526",
+      "csv_sha256": "d35e97d42b53ca870b13683da3998aa2758eeb43280fbe71d5d935bae47cdd23",
+      "matches": 306,
+      "protected": 0,
+      "n": 258,
+      "cohort_sha256": "bf04f290ee37769e852940a207fd24d62fce9ed09085317b9853930492f817d1"
+    }
+  ],
+  "matched": 542,
+  "weighted": {
+    "form": {
+      "log_loss": 1.0473958455099686,
+      "brier": 0.63030432788496
+    },
+    "form_plus_both": {
+      "log_loss": 1.033947088039872,
+      "brier": 0.620886119374063
+    },
+    "archive_market_proxy": {
+      "log_loss": 0.9490004219597461,
+      "brier": 0.5616969889351173
+    }
+  },
+  "weeks": 64,
+  "paired_log_loss_delta": -0.01344875747009655,
+  "bootstrap95": [
+    -0.0227214730074862,
+    -0.0038613409809944025
+  ]
+}
