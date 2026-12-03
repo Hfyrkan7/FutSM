@@ -8,7 +8,9 @@ import math
 import zipfile
 from collections import Counter
 from datetime import datetime, timezone
+from itertools import groupby
 from pathlib import Path
+from statistics import median
 
 
 def season(path):
@@ -32,6 +34,84 @@ def season(path):
                 sha256=hashlib.sha256(raw).hexdigest())
 
 
+def seconds_in_period(timestamp):
+    hour, minute, second = timestamp.split(':')
+    return 3600 * int(hour) + 60 * int(minute) + float(second)
+
+
+def action_profiles(records):
+    """StatsBomb units, periods 1-4. Omit profiles when the event feed is partial."""
+    required = ('period', 'possession', 'possession_team', 'index', 'timestamp', 'play_pattern')
+    if any(any(field not in event for field in required) for event in records):
+        return None
+
+    def empty_profile():
+        return dict(possessions=0, completed_pass_entries=0,
+            carry_entries=0, shots=0, shots_with_xg=0, xg_sum_observed=0.0,
+            corner_or_free_kick_possession_shots=0, open_play_gains=0,
+            gains_with_shot_within_10s=0)
+
+    profiles = {e['team']['name']: empty_profile() for e in records}
+    regain_times = {}
+    previous = None
+    last_loss = {}
+    ordered = sorted(records, key=lambda event: event['index'])
+    if len({event['index'] for event in records}) != len(records):
+        raise ValueError('Duplicate StatsBomb event index')
+    for (period, _), group in groupby(ordered, key=lambda e: (e['period'], e['possession'])):
+        if period not in (1, 2, 3, 4):
+            continue
+        possession = list(group)
+        first = possession[0]
+        team = first['possession_team']['name']
+        start = seconds_in_period(first['timestamp'])
+        profile = profiles[team]
+        profile['possessions'] += 1
+        pattern = first['play_pattern']['name']
+        gain = (previous is not None and period == previous[0] and team != previous[1]
+                and pattern in ('Regular Play', 'From Counter'))
+        if gain:
+            profile['open_play_gains'] += 1
+            if team in last_loss:
+                regain_times.setdefault(team, []).append(start - last_loss[team])
+            last_loss = {previous[1]: start}
+        else:
+            last_loss.clear()
+        quick_shot = False
+        for event in possession:
+            actor = event['team']['name']
+            action_profile = profiles[actor]
+            kind = event['type']['name']
+            if kind in ('Pass', 'Carry'):
+                action = event.get(kind.lower(), {})
+                end = action.get('end_location')
+                origin = event.get('location')
+                if origin and end and origin[0] < 80 <= end[0]:
+                    if kind == 'Carry':
+                        action_profile['carry_entries'] += 1
+                    elif 'outcome' not in action:
+                        action_profile['completed_pass_entries'] += 1
+            if kind == 'Shot':
+                action_profile['shots'] += 1
+                xg = event['shot'].get('statsbomb_xg')
+                if xg is not None:
+                    if not math.isfinite(xg) or not 0 <= xg <= 1:
+                        raise ValueError('Invalid shot xG')
+                    action_profile['shots_with_xg'] += 1
+                    action_profile['xg_sum_observed'] += xg
+                if actor == team and pattern in ('From Corner', 'From Free Kick'):
+                    action_profile['corner_or_free_kick_possession_shots'] += 1
+                elapsed = seconds_in_period(event['timestamp']) - start
+                quick_shot |= actor == team and gain and 0 <= elapsed <= 10
+        profile['gains_with_shot_within_10s'] += int(quick_shot)
+        previous = (period, team)
+    for team, profile in profiles.items():
+        times = regain_times.get(team, [])
+        profile['observed_regain_intervals'] = len(times)
+        profile['median_regain_seconds'] = median(times) if times else None
+    return profiles
+
+
 def events(path):
     raw = path.read_bytes()
     records = json.loads(raw)
@@ -49,6 +129,7 @@ def events(path):
             raise ValueError('Bos takim veya olay turu')
         counts.setdefault(team, Counter())[kind] += 1
     return dict(dosya=path.name, olay=len(ids), takim_olaylari=counts,
+                action_profiles=action_profiles(records),
                 sha256=hashlib.sha256(raw).hexdigest())
 
 

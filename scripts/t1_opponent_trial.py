@@ -28,7 +28,7 @@ class Match:
     public: datetime
 
 
-def read_matches(raw):
+def read_matches(raw, season_start=2026):
     rows = []
     ids = set()
     appearances = set()
@@ -38,7 +38,7 @@ def read_matches(raw):
         h, a = r['home'].strip(), r['away'].strip()
         m = Match(r['tff_id'], day, h, a, int(r['hg']), int(r['ag']), public)
         if (not m.key.isdigit() or m.key in ids or not h or not a or h == a
-                or not date(2026, 7, 1) <= day < date(2027, 7, 1)
+                or not date(season_start, 7, 1) <= day < date(season_start + 1, 7, 1)
                 or min(m.hg, m.ag) < 0 or public.utcoffset() is None
                 or public.astimezone(TR).date() < day
                 or (day, h) in appearances or (day, a) in appearances):
